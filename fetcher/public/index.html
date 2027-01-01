@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Henting av kvitteringer</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0 auto;
+        padding: 16px;
+        max-width: 1024px;
+        color: #111;
+      }
+      button {
+        font: inherit;
+        min-height: 44px;
+        padding: 0 20px;
+      }
+      h1 {
+        font-size: 1.4rem;
+      }
+      h2 {
+        font-size: 1.1rem;
+        margin-bottom: 4px;
+      }
+      .problem {
+        color: #a00;
+      }
+      #view {
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        border: 1px solid #999;
+      }
+    </style>
+    <script type="module" src="/page.js"></script>
+  </head>
+  <body>
+    <h1>Henting av kvitteringer</h1>
+    <p id="phase">Henter status …</p>
+    <button id="fetch" type="button">Hent nå</button>
+    <section id="login" hidden>
+      <h2>Logg inn</h2>
+      <p id="who"></p>
+      <div id="view"></div>
+    </section>
+    <div id="shops"></div>
+  </body>
+</html>

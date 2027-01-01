@@ -936,6 +936,10 @@ Docker, `start.sh`, `litestream.yml` and `render.yaml` follow ADR-0011 with the 
 The `tunnel` profile adds ngrok in front of the app. Nothing outside the compose project is needed to keep it running.
 `sharp` needs its prebuilt binary for `linuxmusl` in the Alpine image; `npm ci` in the final stage handles it, and the Dockerfile must not copy `node_modules` from the build stage across architectures.
 
+`fetcher/` is a separate image and an optional compose service behind the `fetch` profile (ADR-0028).
+It drives a browser to the household's store accounts on a weekly schedule and sends what it finds to `POST /api/receipts/import`.
+It is no part of the app image or of the Render deploy; its tests are in `test/fetcher/`.
+
 ## 14. Non-functional requirements
 
 - Upload to `202` under 3 seconds on mobile data for a 2000 px JPEG.
