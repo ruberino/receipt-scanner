@@ -41,8 +41,8 @@ function insertProduct(name: string, parentId: number | null = null): number {
     .get().id;
 }
 
-function buy(productId: number, purchases: Purchase[]): void {
-  for (const purchase of purchases) {
+function buy(productId: number, purchases: Purchase[]): number[] {
+  return purchases.map((purchase) => {
     const receipt = app.db
       .insert(receipts)
       .values({
@@ -70,7 +70,8 @@ function buy(productId: number, purchases: Purchase[]): void {
         createdAt: NOW,
       })
       .run();
-  }
+    return receipt.id;
+  });
 }
 
 /** Six purchase dates, oldest first: three at `before`, three at `now`. */
@@ -99,7 +100,7 @@ describe('GET /api/stats/price-changes', () => {
     const id = insertProduct('Testkaffe');
     buy(id, rise(1000, 1690, { quantity: 2 }));
 
-    expect(await priceChanges()).toEqual([
+    expect(await priceChanges()).toMatchObject([
       {
         productId: id,
         name: 'Testkaffe',
@@ -332,6 +333,60 @@ describe('GET /api/stats/price-changes', () => {
     buy(id, purchases);
 
     expect(await priceChanges()).toEqual([]);
+  });
+
+  it('names the purchases each price is the median of, oldest first', async () => {
+    const id = insertProduct('Testkaffe');
+    const [a, b, c] = buy(id, [
+      { daysAgo: 60, price: 900 },
+      { daysAgo: 50, price: 1000 },
+      { daysAgo: 40, price: 1100 },
+    ]);
+    // Between the two ends, and in another chain: neither decides a price.
+    buy(id, [
+      { daysAgo: 35, price: 1500 },
+      { daysAgo: 15, price: 5000, store: 'REMA Testgata' },
+    ]);
+    const [d, e, f] = buy(id, rise(0, 2000).slice(3));
+
+    const [change] = await priceChanges();
+
+    expect(change?.beforePurchases).toEqual([
+      { receiptId: a, date: addDays(TODAY, -60), priceOre: 900 },
+      { receiptId: b, date: addDays(TODAY, -50), priceOre: 1000 },
+      { receiptId: c, date: addDays(TODAY, -40), priceOre: 1100 },
+    ]);
+    expect(change?.nowPurchases).toEqual([
+      { receiptId: d, date: addDays(TODAY, -30), priceOre: 2000 },
+      { receiptId: e, date: addDays(TODAY, -20), priceOre: 2000 },
+      { receiptId: f, date: addDays(TODAY, -10), priceOre: 2000 },
+    ]);
+  });
+
+  it('names every receipt of a date, and a receipt once per price', async () => {
+    const id = insertProduct('Testkaffe');
+    buy(id, rise(1000, 2000));
+    const [second] = buy(id, [{ daysAgo: 10, price: 2000 }]);
+    app.db
+      .insert(receiptLines)
+      .values({
+        receiptId: second as number,
+        lineNo: 2,
+        kind: 'item',
+        rawText: 'line',
+        quantity: 1,
+        unit: 'stk',
+        unitPriceOre: 2000,
+        totalOre: 2000,
+        productId: id,
+        createdAt: NOW,
+      })
+      .run();
+
+    const [change] = await priceChanges();
+
+    expect(change?.nowPurchases).toHaveLength(4);
+    expect(change?.nowPurchases.filter((p) => p.receiptId === second)).toHaveLength(1);
   });
 
   it('keeps units apart and counts a missing unit as stk', async () => {

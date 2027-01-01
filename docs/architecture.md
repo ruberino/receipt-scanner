@@ -649,7 +649,7 @@ The routes pass the histories through `dropFuturePurchases` first: a purchase da
 
 ### Price changes (`domain/priceChanges.ts`, T61)
 
-`GET /api/stats/price-changes` returns `200 { productId, name, unit, chain, beforeOre, nowOre, percent, extraPerYearOre }[]`, at most 10, sorted by `extraPerYearOre` and then name.
+`GET /api/stats/price-changes` returns `200 { productId, name, unit, chain, beforeOre, nowOre, percent, extraPerYearOre, beforePurchases, nowPurchases }[]`, at most 10, sorted by `extraPerYearOre` and then name.
 It reads `item` lines with a positive `unit_price_ore` on `done` receipts, not future-dated, per product (the variant, never the group) and unit, a missing unit counting as `stk`.
 
 1. Only lines with the same package size as the latest one are kept, as stated in the receipt text (`400g`, `250GR`, `1,5 ltr`, `4x125 g`, `125GX4`, `12pk`), a pack count belonging to the size; lines by `kg` or `l` have none.
@@ -660,9 +660,10 @@ It reads `item` lines with a positive `unit_price_ore` on `done` receipts, not f
 6. Shown when `nowOre`, and also the price on the latest date, is at least 10 % and at least 200 øre above `beforeOre`.
 
 `extraPerYearOre` is the rise times the units bought, in any store, in the last 365 days.
+`beforePurchases` and `nowPurchases` are the lines the two medians come from, `{ receiptId, date, priceOre }` oldest first, a receipt once per price.
 The prices are shelf prices: a `discount` line is not linked to the item it lowers.
 
-On `/receipts` the rows are the section `Dette har blitt dyrere`, first in `Statistikk og historikk`, fetched only when that is opened.
+On `/receipts` the rows are the section `Dette har blitt dyrere`, first in `Statistikk og historikk`, fetched only when that is opened. `Se mer` on a row lists those purchases with a link to each receipt (T67).
 
 ## 9. API contract
 

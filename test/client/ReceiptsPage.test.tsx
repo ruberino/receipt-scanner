@@ -150,6 +150,11 @@ function priceChange(overrides: Partial<PriceChange> = {}): PriceChange {
     nowOre: 1690,
     percent: 69,
     extraPerYearOre: 12040,
+    beforePurchases: [
+      { receiptId: 11, date: '2026-01-05', priceOre: 950 },
+      { receiptId: 12, date: '2026-01-12', priceOre: 1000 },
+    ],
+    nowPurchases: [{ receiptId: 31, date: '2026-08-31', priceOre: 1690 }],
     ...overrides,
   };
 }
@@ -614,6 +619,26 @@ describe('Dette har blitt dyrere', () => {
     expect(section).toHaveTextContent(/10,00 → 16,90\skr \(\+69\s%\)/);
     expect(section).toHaveTextContent('Kiwi');
     expect(section).toHaveTextContent(/ca\. 120\skr mer i året/);
+  });
+
+  it('opens the purchases behind the two prices, each with a link to its receipt', async () => {
+    mockPriceChanges([priceChange()]);
+    const section = await openStats();
+    expect(within(section).getByText('Før')).not.toBeVisible();
+
+    await userEvent.setup().click(within(section).getByText('Se mer'));
+
+    expect(within(section).getByText('Før')).toBeVisible();
+    const before = within(section).getByRole('list', { name: 'Før' });
+    expect(
+      within(before)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/receipts/11', '/receipts/12']);
+    expect(before).toHaveTextContent(/5\. jan\. 2026.*9,50\skr/);
+    const now = within(section).getByRole('list', { name: 'Nå' });
+    expect(within(now).getByRole('link')).toHaveAttribute('href', '/receipts/31');
+    expect(now).toHaveTextContent(/31\. aug\. 2026.*16,90\skr/);
   });
 
   it('says what a price by weight is per', async () => {

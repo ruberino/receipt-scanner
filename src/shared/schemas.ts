@@ -441,6 +441,13 @@ export const tripsStatsSchema = z.object({
 
 export type TripsStats = z.infer<typeof tripsStatsSchema>;
 
+const pricedPurchaseSchema = z.object({
+  receiptId: z.number().int(),
+  date: z.string(),
+  priceOre: z.number().int(),
+});
+export type PricedPurchase = z.infer<typeof pricedPurchaseSchema>;
+
 export const priceChangeSchema = z.object({
   productId: z.number().int(),
   name: z.string(),
@@ -451,6 +458,9 @@ export const priceChangeSchema = z.object({
   nowOre: z.number().int(),
   percent: z.number().int(),
   extraPerYearOre: z.number().int(),
+  /** The purchases `beforeOre` and `nowOre` are the median of, oldest first. */
+  beforePurchases: z.array(pricedPurchaseSchema),
+  nowPurchases: z.array(pricedPurchaseSchema),
 });
 export type PriceChange = z.infer<typeof priceChangeSchema>;
 
