@@ -19,6 +19,7 @@
       "category": "Tørrvarer",
       "suppressed": false,
       "purchases": [
+        { "date": "2026-07-03", "quantity": 1, "unit": "stk" },
         { "date": "2026-07-24", "quantity": 1, "unit": "stk" },
         { "date": "2026-08-14", "quantity": 1, "unit": "stk" }
       ]
@@ -30,7 +31,8 @@
       "suppressed": false,
       "purchases": [
         { "date": "2026-06-01", "quantity": 1, "unit": "kg" },
-        { "date": "2026-06-15", "quantity": 1, "unit": "kg" }
+        { "date": "2026-06-15", "quantity": 1, "unit": "kg" },
+        { "date": "2026-06-29", "quantity": 1, "unit": "kg" }
       ]
     },
     {
@@ -39,18 +41,9 @@
       "category": "Frukt og grønt",
       "suppressed": false,
       "purchases": [
+        { "date": "2026-08-19", "quantity": 1, "unit": "kg" },
         { "date": "2026-08-26", "quantity": 1, "unit": "kg" },
         { "date": "2026-09-02", "quantity": 1, "unit": "kg" }
-      ]
-    },
-    {
-      "productId": 6,
-      "name": "Egg",
-      "category": "Meieri",
-      "suppressed": false,
-      "purchases": [
-        { "date": "2026-08-27", "quantity": 1, "unit": "stk" },
-        { "date": "2026-09-03", "quantity": 1, "unit": "stk" }
       ]
     },
     {
@@ -59,8 +52,19 @@
       "category": "Snacks",
       "suppressed": false,
       "purchases": [
-        { "date": "2026-08-31", "quantity": 1, "unit": "stk" },
-        { "date": "2026-09-01", "quantity": 1, "unit": "stk" }
+        { "date": "2026-08-21", "quantity": 1, "unit": "stk" },
+        { "date": "2026-08-28", "quantity": 1, "unit": "stk" }
+      ]
+    },
+    {
+      "productId": 6,
+      "name": "Egg",
+      "category": "Meieri",
+      "suppressed": false,
+      "purchases": [
+        { "date": "2026-08-20", "quantity": 1, "unit": "stk" },
+        { "date": "2026-08-27", "quantity": 1, "unit": "stk" },
+        { "date": "2026-09-03", "quantity": 1, "unit": "stk" }
       ]
     }
   ]

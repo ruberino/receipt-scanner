@@ -1137,3 +1137,23 @@ Acceptance criteria:
 - The five checks pass in the container; no extraction eval (exception recorded in ADR-0021).
 
 Tests: request body per provider; config defaults and the ignored variable; the warning with Kimi in use and not in use.
+
+---
+
+## T50 — Handlelisten er basisvarene
+
+Goal: the suggestion engine proposes the household's staples, most habitual first, instead of everything bought twice.
+
+Files: `src/server/domain/suggestions.ts`, `productStats.ts`, `productGroups.ts`, their tests and the worked-example fixture, `docs/architecture.md`, `docs/adr/0008-rule-based-suggestion-engine.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- A product needs `clamp(ceil(historyWeeks / 6), 2, 4)` purchase weeks in the last 26 weeks; `historyWeeks` is derived from the input, and a two-week-old household still gets suggestions.
+- A product not bought for more than `max(21, 2.5 × median gap)` days is not suggested.
+- The due rule, the frequency rule and the bought-today-or-yesterday rule are unchanged.
+- Ranked by purchase weeks in the last 26 weeks, then name; `score` is that count; at most 40.
+- The quantity hint uses only the most recently used unit; kg and stk are never summed.
+- The five checks pass in the container; no extraction eval (no prompt, model or schema change).
+
+Tests: red first for the twice-bought product, the new household, the weekly staple ranking first, the lapsed product, the cap and mixed units.
+

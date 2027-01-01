@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { computeSuggestions, type Suggestion } from '../../../src/server/domain/suggestions.ts';
+import { computeSuggestions } from '../../../src/server/domain/suggestions.ts';
 import type { ProductHistory, ProductPurchase } from '../../../src/server/domain/productStats.ts';
+import { addDays } from '../../../src/shared/dates.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturesDir = path.resolve(here, '..', '..', 'fixtures', 'suggestions');
@@ -38,38 +39,149 @@ function history(
   };
 }
 
-function byName(suggestions: Suggestion[], name: string): Suggestion | undefined {
-  return suggestions.find((s) => s.name === name);
+describe('computeSuggestions — worked example (architecture.md section 8)', () => {
+  it('suggests milk, bananas and coffee, and skips lapsed flour, twice-bought chips and yesterday-bought eggs', async () => {
+    const { today, histories } = await readFixture('worked-example.json');
+
+    const suggestions = computeSuggestions(histories, today);
+
+    expect(suggestions.map((s) => [s.name, s.score, s.reason])).toEqual([
+      ['Melk', 4, 'Kjøpes ca. hver 7. dag, sist for 7 dager siden'],
+      ['Bananer', 3, 'Kjøpes ca. hver 7. dag, sist for 2 dager siden'],
+      ['Kaffe', 3, 'Kjøpes ca. hver 21. dag, sist for 21 dager siden'],
+    ]);
+  });
+});
+
+/** `count` dates seven days apart, ending on `last`. */
+function weeklyUntil(last: string, count: number): string[] {
+  return Array.from({ length: count }, (_, i) => addDays(last, -7 * (count - 1 - i)));
 }
 
-describe('computeSuggestions — worked example (architecture.md section 8)', () => {
-  it('suggests milk (score 1.0, weekly reason), suggests coffee and bananas, skips stale flour, one-week chips and yesterday-bought eggs (T36)', async () => {
-    const { today, histories } = await readFixture('worked-example.json');
+describe('computeSuggestions — household staples (T50)', () => {
+  const today = '2026-09-04';
+  const yearLong = history(100, 'Årsvare', weeklyUntil('2026-08-28', 52));
 
-    const suggestions = computeSuggestions(histories, today);
+  it('does not suggest a twice-bought product once the household has a long history', () => {
+    const suggestions = computeSuggestions(
+      [yearLong, history(101, 'To ganger', ['2026-08-14', '2026-08-21'])],
+      today,
+    );
 
-    expect(byName(suggestions, 'Melk')).toMatchObject({
-      score: 1,
-      reason: 'Kjøpes ca. hver 7. dag, sist for 7 dager siden',
-    });
-    expect(byName(suggestions, 'Kaffe')).toBeDefined();
-    expect(byName(suggestions, 'Mel')).toBeUndefined();
-    expect(byName(suggestions, 'Chips')).toBeUndefined();
-    expect(byName(suggestions, 'Egg')).toBeUndefined();
-    expect(byName(suggestions, 'Bananer')).toMatchObject({
-      reason: 'Kjøpes ca. hver 7. dag, sist for 2 dager siden',
-    });
+    expect(suggestions.map((s) => s.name)).toEqual(['Årsvare']);
   });
 
-  it('gives a product bought every week a medianGap of 7, and one bought in weeks 30 and 33 a medianGap of 21', async () => {
-    const { today, histories } = await readFixture('worked-example.json');
+  it('still suggests for a household with two weeks of history', () => {
+    const suggestions = computeSuggestions(
+      [history(102, 'Ny vare', ['2026-08-21', '2026-08-28'])],
+      today,
+    );
+
+    expect(suggestions.map((s) => s.name)).toEqual(['Ny vare']);
+  });
+
+  it('raises the requirement from two to three purchase weeks after twelve weeks of history', () => {
+    const twice = history(103, 'To uker', ['2026-08-21', '2026-08-28']);
+    const names = (weeks: number) =>
+      computeSuggestions(
+        [history(104, 'Fast', weeklyUntil('2026-08-28', weeks)), twice],
+        today,
+      ).map((s) => s.name);
+
+    // The history's length counts the current ISO week too: 11 purchase weeks span 12.
+    expect(names(11)).toContain('To uker');
+    expect(names(12)).not.toContain('To uker');
+  });
+
+  it('never requires more than four purchase weeks', () => {
+    const suggestions = computeSuggestions(
+      [yearLong, history(105, 'Fire uker', weeklyUntil('2026-08-28', 4))],
+      today,
+    );
+
+    expect(suggestions.map((s) => s.name)).toContain('Fire uker');
+  });
+
+  it('counts only purchase weeks within the last 26 weeks', () => {
+    const suggestions = computeSuggestions(
+      [
+        yearLong,
+        history(106, 'Gammel vane', ['2026-01-05', '2026-01-12', '2026-01-19', '2026-08-28']),
+      ],
+      today,
+    );
+
+    expect(suggestions.map((s) => s.name)).toEqual(['Årsvare']);
+  });
+
+  it('ranks the weekly staple first', () => {
+    const suggestions = computeSuggestions(
+      [
+        history(107, 'Sjelden', ['2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01']),
+        history(108, 'Ukesmelk', weeklyUntil('2026-08-28', 20)),
+      ],
+      today,
+    );
+
+    expect(suggestions.map((s) => s.name)).toEqual(['Ukesmelk', 'Sjelden']);
+    expect(suggestions[0]?.score).toBe(20);
+  });
+
+  it('drops a weekly product more than 21 days after its last purchase', () => {
+    const weekly = history(109, 'Sluttet', weeklyUntil('2026-08-14', 8));
+
+    expect(computeSuggestions([weekly], '2026-09-04')).toHaveLength(1);
+    expect(computeSuggestions([weekly], '2026-09-05')).toEqual([]);
+  });
+
+  it('drops a slower product after 2.5 times its median gap', () => {
+    const monthly = history(110, 'Månedlig', [
+      '2026-02-06',
+      '2026-03-06',
+      '2026-04-03',
+      '2026-05-01',
+    ]);
+
+    expect(computeSuggestions([monthly], '2026-07-10')).toHaveLength(1);
+    expect(computeSuggestions([monthly], '2026-07-11')).toEqual([]);
+  });
+
+  it('caps the list at 40', () => {
+    const histories = Array.from({ length: 45 }, (_, i) =>
+      history(200 + i, `Vare ${String(i).padStart(2, '0')}`, weeklyUntil('2026-08-28', 4)),
+    );
 
     const suggestions = computeSuggestions(histories, today);
 
-    expect(byName(suggestions, 'Melk')?.reason).toContain('hver 7. dag');
-    expect(byName(suggestions, 'Kaffe')?.reason).toBe(
-      'Kjøpes ca. hver 21. dag, sist for 21 dager siden',
-    );
+    expect(suggestions).toHaveLength(40);
+    expect(suggestions.at(-1)?.name).toBe('Vare 39');
+  });
+
+  it('takes the quantity median over the most recently used unit only', () => {
+    const mixed: ProductHistory = {
+      ...history(111, 'Blandet', []),
+      purchases: [
+        { date: '2026-08-07', quantity: 6, unit: 'stk' },
+        { date: '2026-08-14', quantity: 8, unit: null },
+        { date: '2026-08-21', quantity: 0.5, unit: 'kg' },
+        { date: '2026-08-28', quantity: 0.7, unit: 'kg' },
+      ],
+    };
+
+    expect(computeSuggestions([mixed], today)[0]?.quantityText).toBe('0,6 kg');
+  });
+
+  it('treats a purchase without a unit as stk', () => {
+    const mixed: ProductHistory = {
+      ...history(112, 'Stk-blanding', []),
+      purchases: [
+        { date: '2026-08-14', quantity: 4, unit: null },
+        { date: '2026-08-21', quantity: 9, unit: 'kg' },
+        { date: '2026-08-28', quantity: 2, unit: 'stk' },
+      ],
+    };
+
+    expect(computeSuggestions([mixed], today)[0]?.quantityText).toBe('3 stk');
   });
 });
 
@@ -120,7 +232,7 @@ describe('computeSuggestions — one rule per test', () => {
     );
   });
 
-  it('skips a stale product (not bought for longer than max(60, 3x medianGap))', () => {
+  it('skips a lapsed product (not bought for longer than max(21, 2.5x medianGap))', () => {
     const suggestions = computeSuggestions(
       [history(4, 'Gammelt', ['2026-06-01', '2026-06-15'])],
       '2026-09-04',
@@ -253,7 +365,7 @@ describe('computeSuggestions — quantityText', () => {
 });
 
 describe('computeSuggestions — sorting', () => {
-  it('sorts by score descending, then by name, stably', () => {
+  it('sorts by weeks bought descending, then by name', () => {
     const weekly = ['2026-08-07', '2026-08-14', '2026-08-21', '2026-08-28'];
     const suggestions = computeSuggestions(
       [history(10, 'Bravo', weekly), history(11, 'Alfa', weekly)],

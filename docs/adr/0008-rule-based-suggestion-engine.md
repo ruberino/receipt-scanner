@@ -53,3 +53,16 @@ A shopping list is not live — it is a snapshot of what the engine proposed at 
 
 `POST /api/shopping-lists/:id/refresh` is the explicit, user-triggered bridge between the two: it re-runs the engine and adds whatever it proposes today that is not already on the list (checked or not) and not dismissed, leaving every existing item untouched.
 `shopping_list_dismissals` remembers a product removed from a specific list, so a refresh never re-adds what the user just took off; the same product is suggested again on the next list, since dismissals are per-list, not global.
+
+## Amendment, 2027-01-01 (T50): the list is the basic shopping list
+
+With a year of receipts the engine proposed more than a hundred products for one week, and products bought twice ever ranked above the weekly staples, because `daysSinceLast / medianGap` rewards being overdue, not being habitual.
+Ruben's decision: the list is the household's basic shopping list.
+
+- Eligibility: bought in at least `clamp(ceil(historyWeeks / 6), 2, 4)` distinct ISO weeks within the last 26 weeks. `historyWeeks` comes from the histories passed in, so the function stays pure and a new household still gets suggestions. This replaces "two distinct weeks ever".
+- Lapsed: skipped when `daysSinceLast > max(21, 2.5 × medianGap)`, replacing `max(60, 3 × medianGap)`.
+- Ranking: distinct purchase weeks in the last 26 weeks, descending, then name. `score` is that count.
+- At most 40 suggestions.
+- Quantity: only the most recently used unit counts, and histories keep one entry per date and unit, so kg and stk are never summed.
+- The due rule, the frequency rule and the bought-today-or-yesterday rule are unchanged.
+

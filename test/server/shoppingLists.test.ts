@@ -179,7 +179,7 @@ describe('POST /api/shopping-lists', () => {
     expect(response.statusCode).toBe(401);
   });
 
-  it('creates a list from suggestions in score order, weekStart = mondayOf(today)', async () => {
+  it('creates a list from suggestions, most weeks bought first, weekStart = mondayOf(today)', async () => {
     app = createTestApp({ now: () => new Date(NOW) });
     cookie = await loginCookie(app);
     const milk = insertProduct('Lettmelk 1 l');
@@ -203,11 +203,11 @@ describe('POST /api/shopping-lists', () => {
     expect(body.status).toBe('open');
     expect(body.createdAt).toBe(NOW);
     expect(body.items.map((item: { name: string }) => item.name)).toEqual([
-      'Kaffe',
       'Lettmelk 1 l',
+      'Kaffe',
     ]);
-    expect(body.items[0]).toMatchObject({ productId: coffee, source: 'suggested', position: 1 });
-    expect(body.items[1]).toMatchObject({ productId: milk, source: 'suggested', position: 2 });
+    expect(body.items[0]).toMatchObject({ productId: milk, source: 'suggested', position: 1 });
+    expect(body.items[1]).toMatchObject({ productId: coffee, source: 'suggested', position: 2 });
   });
 
   it('returns the existing open list with 200 when creating a second time', async () => {

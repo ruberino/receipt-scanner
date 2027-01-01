@@ -112,6 +112,22 @@ describe('foldHistories', () => {
     expect(folded[0]!.purchases).toEqual([{ date: '2026-09-01', quantity: 2, unit: 'stk' }]);
   });
 
+  it('never sums kg and stk bought on the same date', () => {
+    const loose = history({ productId: 2, purchases: [purchase('2026-09-01', 0.5, 'kg')] });
+    const packed = history({ productId: 3, purchases: [purchase('2026-09-01', 2, 'stk')] });
+    const parentOf = new Map([
+      [2, 1],
+      [3, 1],
+    ]);
+
+    const folded = foldHistories([loose, packed], parentOf, [parent]);
+
+    expect(folded[0]!.purchases).toEqual([
+      purchase('2026-09-01', 0.5, 'kg'),
+      purchase('2026-09-01', 2, 'stk'),
+    ]);
+  });
+
   it('keeps a suppressed parent suppressed so the engine still skips the whole group', () => {
     const suppressedParent: ProductGroupParent = { ...parent, suppressed: true };
     const jordbaer = history({
