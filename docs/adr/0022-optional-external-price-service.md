@@ -20,7 +20,7 @@ Receipts from one of the grocery groups print exactly the product names the serv
 - Comparable sums cover only the items every compared store has; each store's sum over everything it has is given beside it.
   A store with fewer than half as many of the items as the best store is shown but not compared: in a trial on a 31-item list one store had 6 items, and comparing all four left 5.
 - Goods the service marks as sold by weight are listed apart and are in no sum. Their price is per kg for some and per piece for others, and the answer does not say which, so the app names no unit.
-- Kiwi is left out: the service has only a few of its prices.
+- Kiwi is left out: the service has only a few of its prices. ADR-0024 shows it with prices from the household's receipts instead.
 - At most four searches run at once, searches stop after 30 s and the whole check after 45 s. Searches are cached in memory for 6 hours, at most 500 of them.
 - Every answer from the service is validated with zod. A failed search marks the result `incomplete`; when no search works, or the price lookup fails, the endpoint answers `502`.
 

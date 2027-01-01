@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -18,6 +19,7 @@ type Hit = { ean: string; navn: string; vekt: boolean };
 type Price = number | null | 'feil';
 
 const STAMP = '2026-09-01T10:00:00.000Z';
+const TODAY = '2027-01-01';
 
 let searches: Record<string, Hit[]> = {};
 let catalogue: Record<
@@ -78,6 +80,7 @@ afterEach(async () => {
 
 function start(url: string | null = serviceUrl, logStream?: ReturnType<typeof createLogCapture>) {
   app = createTestApp({
+    now: () => new Date(`${TODAY}T12:00:00Z`),
     env: {
       PRICE_API_URL: url ?? '',
       ...(logStream ? { LOG_LEVEL: 'info' } : {}),
@@ -382,5 +385,264 @@ describe('GET /api/shopping-lists/:id/prices', () => {
   it('is reported on by health with PRICE_API_URL', async () => {
     const health = await start().inject({ method: 'GET', url: '/api/health' });
     expect(health.json()).toMatchObject({ priceCheck: 'on' });
+  });
+});
+
+type Purchase = {
+  store?: string | null;
+  date?: string;
+  price?: number | null;
+  unit?: 'stk' | 'kg' | 'l' | null;
+  quantity?: number;
+  status?: 'done' | 'failed';
+  kind?: 'item' | 'other';
+};
+
+function shop(instance: FastifyInstance, productId: number, purchase: Purchase = {}) {
+  const {
+    store = 'KIWI 123 Testgata',
+    date = '2026-12-28',
+    price = 2000,
+    unit = 'stk',
+    quantity = 1,
+    status = 'done',
+    kind = 'item',
+  } = purchase;
+  const receiptId = instance.db
+    .insert(receipts)
+    .values({ status, storeName: store, purchasedAt: date, createdAt: STAMP, updatedAt: STAMP })
+    .returning({ id: receipts.id })
+    .get().id;
+  instance.db
+    .insert(receiptLines)
+    .values({
+      receiptId,
+      lineNo: 1,
+      kind,
+      rawText: `VARE ${productId}`,
+      unit,
+      quantity,
+      unitPriceOre: price,
+      totalOre: price ?? 0,
+      productId,
+      createdAt: STAMP,
+    })
+    .run();
+  return receiptId;
+}
+
+async function check(instance: FastifyInstance, items: Item[]) {
+  return (await get(instance, addList(instance, items))).json<PriceCheck>();
+}
+
+const kiwiRow = (body: PriceCheck) => body.stores.find((store) => store.store === 'Kiwi');
+
+describe('Kiwi prices from the receipts', () => {
+  it('adds a store row with the quantity counted and the span of purchase dates', async () => {
+    const instance = start();
+    const egg = addProduct(instance, 'Egg');
+    const flour = addProduct(instance, 'Mel');
+    shop(instance, egg, { date: '2026-11-03', price: 3000 });
+    shop(instance, flour, { date: '2026-12-28', price: 1500 });
+    sell('Egg', '6', 'Egg 12pk', { Meny: 45 });
+    sell('Mel', '9', 'Mel 500g', { Meny: 12 });
+
+    const body = await check(instance, [
+      { name: 'Egg', productId: egg, quantityText: '2 stk' },
+      { name: 'Mel', productId: flour },
+    ]);
+
+    expect(body.stores).toEqual(
+      [
+        { store: 'Meny', comparableOre: 10200, totalOre: 10200, itemCount: 2 },
+        {
+          store: 'Kiwi',
+          comparableOre: 7500,
+          totalOre: 7500,
+          itemCount: 2,
+          bought: { from: '2026-11-03', to: '2026-12-28' },
+        },
+      ].sort((a, b) => a.comparableOre - b.comparableOre),
+    );
+    expect(body.items[0]?.receiptPrices).toEqual([
+      { store: 'Kiwi', ore: 3000, date: '2026-11-03', approximate: false },
+    ]);
+  });
+
+  it('takes the shelf price of the latest purchase, not a discount beside it', async () => {
+    const instance = start();
+    const egg = addProduct(instance, 'Egg');
+    shop(instance, egg, { date: '2026-12-01', price: 3000 });
+    const receiptId = shop(instance, egg, { date: '2026-12-20', price: 3500 });
+    instance.db
+      .insert(receiptLines)
+      .values({
+        receiptId,
+        lineNo: 2,
+        kind: 'discount',
+        rawText: 'RABATT',
+        totalOre: -500,
+        createdAt: STAMP,
+      })
+      .run();
+
+    const body = await check(instance, [{ name: 'Egg', productId: egg }]);
+
+    expect(body.items[0]?.receiptPrices?.[0]).toMatchObject({ ore: 3500, date: '2026-12-20' });
+  });
+
+  it.each([
+    ['KIWI 505 Testgata', true],
+    ['kiwi', true],
+    ['Kiwi-Testgata', true],
+    ['Kiwiland', false],
+    ['Testbutikk Kiwi', false],
+    [null, false],
+  ])('counts the store %s: %s', async (store, counted) => {
+    const instance = start();
+    const egg = addProduct(instance, 'Egg');
+    shop(instance, egg, { store });
+
+    const body = await check(instance, [{ name: 'Egg', productId: egg }]);
+
+    expect(kiwiRow(body) !== undefined).toBe(counted);
+  });
+
+  it.each([
+    ['bought 120 days ago', { date: '2026-09-03' }, true],
+    ['bought 121 days ago', { date: '2026-09-02' }, false],
+    ['bought today', { date: TODAY }, true],
+    ['dated in the future', { date: '2027-01-02' }, false],
+    ['sold per kg', { unit: 'kg' }, false],
+    ['without a unit', { unit: null }, true],
+    ['sold per litre', { unit: 'l' }, false],
+    ['with a weight and no unit', { unit: null, quantity: 1.135 }, false],
+    ['with a fraction of a piece', { quantity: 0.5 }, false],
+    ['with several pieces', { quantity: 3 }, true],
+    ['without a unit price', { price: null }, false],
+    ['with a zero unit price', { price: 0 }, false],
+    ['on a receipt that is not done', { status: 'failed' }, false],
+    ['on a line that is not an item', { kind: 'other' }, false],
+  ] as [string, Purchase, boolean][])('handles a line %s', async (_, purchase, counted) => {
+    const instance = start();
+    const egg = addProduct(instance, 'Egg');
+    shop(instance, egg, purchase);
+
+    const body = await check(instance, [{ name: 'Egg', productId: egg }]);
+
+    expect(body.items[0]?.receiptPrices !== undefined).toBe(counted);
+    expect(kiwiRow(body) !== undefined).toBe(counted);
+  });
+
+  it('prefers the variant the household buys most often, and marks it approximate', async () => {
+    const instance = start();
+    const group = addProduct(instance, 'Skyr');
+    const often = addProduct(instance, 'Skyr vanilje', group);
+    const rare = addProduct(instance, 'Skyr naturell', group);
+    shop(instance, often, { date: '2026-12-01', price: 1500 });
+    shop(instance, often, { date: '2026-08-01', store: 'Testbutikk' });
+    shop(instance, rare, { date: '2026-12-28', price: 1700 });
+
+    const body = await check(instance, [{ name: 'Skyr', productId: group }]);
+
+    expect(body.items[0]?.receiptPrices).toEqual([
+      { store: 'Kiwi', ore: 1500, date: '2026-12-01', approximate: true },
+    ]);
+  });
+
+  it('takes the most recent of two variants bought as often', async () => {
+    const instance = start();
+    const group = addProduct(instance, 'Skyr');
+    const older = addProduct(instance, 'Skyr vanilje', group);
+    const newer = addProduct(instance, 'Skyr naturell', group);
+    shop(instance, older, { date: '2026-12-01', price: 1500 });
+    shop(instance, newer, { date: '2026-12-28', price: 1700 });
+
+    const body = await check(instance, [{ name: 'Skyr', productId: group }]);
+
+    expect(body.items[0]?.receiptPrices?.[0]).toMatchObject({ ore: 1700, approximate: true });
+  });
+
+  it.each([
+    ['its own price', '2026-12-01', { ore: 1500, approximate: false }],
+    ['the sibling, its own purchase being too old', '2026-08-01', { ore: 1700, approximate: true }],
+  ])('gives a variant item %s', async (_, ownDate, expected) => {
+    const instance = start();
+    const group = addProduct(instance, 'Skyr');
+    const own = addProduct(instance, 'Skyr vanilje', group);
+    const sibling = addProduct(instance, 'Skyr naturell', group);
+    shop(instance, own, { date: ownDate, price: 1500 });
+    shop(instance, sibling, { date: '2026-12-20', price: 1700 });
+    shop(instance, sibling, { date: '2026-12-28', price: 1700 });
+
+    const body = await check(instance, [{ name: 'Skyr vanilje', productId: own }]);
+
+    expect(body.items[0]?.receiptPrices?.[0]).toMatchObject(expected);
+  });
+
+  it('is not approximate for the variant the price service was asked for', async () => {
+    const instance = start();
+    const group = addProduct(instance, 'Skyr');
+    const variant = addProduct(instance, 'Skyr vanilje', group);
+    shop(instance, variant);
+    sell(`VARE ${variant}`, '3', `Vare ${variant}`, { Spar: 15 });
+
+    const body = await check(instance, [{ name: 'Skyr', productId: group }]);
+
+    expect(body.items[0]?.receiptPrices?.[0]).toMatchObject({ approximate: false });
+  });
+
+  it('leaves a suppressed variant out of its group', async () => {
+    const instance = start();
+    const group = addProduct(instance, 'Skyr');
+    const variant = addProduct(instance, 'Skyr vanilje', group);
+    instance.db.update(products).set({ suppressed: 1 }).where(eq(products.id, variant)).run();
+    shop(instance, variant);
+
+    const body = await check(instance, [{ name: 'Skyr', productId: group }]);
+
+    expect(kiwiRow(body)).toBeUndefined();
+  });
+
+  it('leaves goods sold by weight out', async () => {
+    const instance = start();
+    const bananas = addProduct(instance, 'Bananer');
+    shop(instance, bananas);
+    sell('Bananer', '8', 'Bananer pr kg', { Oda: 24.9 }, true);
+
+    const body = await check(instance, [{ name: 'Bananer', productId: bananas }]);
+
+    expect(body.items[0]?.receiptPrices).toBeUndefined();
+    expect(kiwiRow(body)).toBeUndefined();
+  });
+
+  it('is compared by the same rule as the other stores', async () => {
+    const instance = start();
+    const egg = addProduct(instance, 'Egg');
+    shop(instance, egg, { price: 100 });
+    sell('Egg', '6', 'Egg 12pk', { Meny: 45 });
+    sell('Ost', '7', 'Ost 500g', { Meny: 100 });
+    sell('Mel', '9', 'Mel 500g', { Meny: 12 });
+
+    const body = await check(instance, [
+      { name: 'Egg', productId: egg },
+      { name: 'Ost' },
+      { name: 'Mel' },
+    ]);
+
+    expect(body.comparableCount).toBe(3);
+    expect(body.stores.map((store) => [store.store, store.comparableOre])).toEqual([
+      ['Meny', 15700],
+      ['Kiwi', null],
+    ]);
+  });
+
+  it('says nothing about Kiwi without such prices', async () => {
+    const instance = start();
+    sell('Egg', '6', 'Egg 12pk', { Meny: 45 });
+
+    const response = await get(instance, addList(instance, [{ name: 'Egg' }]));
+
+    expect(response.body).not.toMatch(/Kiwi|receiptPrices|bought/);
   });
 });
