@@ -1092,6 +1092,24 @@ Tests: `test/server/priceCheck.test.ts`, `test/server/receiptLines.test.ts`, `te
 
 ---
 
+## T66 — The compose project runs everything at home
+
+Goal: everything needed to run the app at home is part of the compose project and runs only when it runs; `docker compose up -d` stays the only command.
+
+Files: `docker-compose.yml`, `src/server/backup/`, `.env.example`, `.gitignore`, `.dockerignore`, README, `docs/architecture.md`, tests.
+
+Acceptance criteria:
+
+- `app` restarts unless stopped and has a healthcheck on `/api/health`.
+- `backup` runs by default from the app image and writes `./backups/receipt-scanner-YYYY-MM-DD.db` daily at 20:00 Europe/Oslo, and at start when today's copy is missing.
+- A copy gets that name only after passing `integrity_check`. The 30 newest are kept, no other file is deleted, and a failed copy is logged and removes nothing.
+- `./backups` is in neither git nor an image.
+- `tunnel` is behind the `tunnel` profile, runs a pinned ngrok image in front of `app` once it is healthy, and takes token and domain from `.env`. Without the profile their absence is silent.
+
+Tests: `test/server/backup.test.ts`.
+
+---
+
 ## T43 — Opplasting fra iPhone-delingsmenyen (held)
 
 Held by the foreman on 2026-09-18, not ready to start.

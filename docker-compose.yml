@@ -1,15 +1,64 @@
-# Runs the production image locally, same as Render, on port 8080.
+# Everything a household needs to run the app at home: `docker compose up -d`.
+# The app is the production image, same as Render, on port 8080.
 services:
   app:
     build: .
+    # Compose's default name, spelled out so that `backup` can run the same image.
+    image: ${COMPOSE_PROJECT_NAME}-app
+    restart: unless-stopped
     ports:
       - '8080:8080'
     volumes:
       - data:/data
     env_file: .env
+    environment:
+      # The healthcheck, the tunnel and the backup rely on these, whatever .env says.
+      PORT: '8080'
+      DATABASE_PATH: /data/receipt-scanner.db
+      # Only the tunnel needs the token; this keeps env_file from handing it to the app as well.
+      NGROK_AUTHTOKEN: ''
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/api/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
     # Lets PRICE_API_URL reach a service on the host on Linux too; Docker Desktop has the name already.
     extra_hosts:
       - 'host.docker.internal:host-gateway'
+
+  # Daily copy of the database to ./backups, at 20:00 Europe/Oslo and at start if today's is missing.
+  backup:
+    image: ${COMPOSE_PROJECT_NAME}-app
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    command: ['node', '--import', 'tsx', 'src/server/backup/main.ts']
+    volumes:
+      - data:/data
+      - ./backups:/backups
+    depends_on:
+      app:
+        condition: service_healthy
+
+  # Public HTTPS address through ngrok; off unless the `tunnel` profile is on.
+  tunnel:
+    image: ngrok/ngrok:3.39.17-alpine
+    profiles: [tunnel]
+    restart: unless-stopped
+    command:
+      - http
+      - --url=https://${NGROK_DOMAIN:-}
+      # The request inspector would keep the household's requests, the login password included.
+      - --inspect=false
+      - --log=stdout
+      - http://app:8080
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    depends_on:
+      app:
+        condition: service_healthy
 
 volumes:
   data:

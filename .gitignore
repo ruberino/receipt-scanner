@@ -4,6 +4,8 @@
 node_modules/
 dist/
 data/
+# Daily database copies from the `backup` service: private household data.
+backups/
 .env
 
 # Real household receipt photos for the eval harness (T20); never committed, especially once this

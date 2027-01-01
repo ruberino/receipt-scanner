@@ -931,6 +931,8 @@ The five checks that define "done" — `lint`, `typecheck`, `test`, `build`, `fo
 The stage sits on `build`, so `npm ci` is cached on `package-lock.json`, and the checks run in the container rather than as a build layer, so a run cannot inherit a cached pass from an older source tree.
 Adding a path runs vitest on that file alone.
 Docker, `start.sh`, `litestream.yml` and `render.yaml` follow ADR-0011 with the database name `receipt-scanner.db`.
+`docker-compose.yml` runs the same image at home (T66): the `app` with a healthcheck and a restart policy, and a `backup` service that copies the database to `./backups` daily at 20:00 Europe/Oslo and at start when today has no copy, checks each copy and keeps 30.
+The `tunnel` profile adds ngrok in front of the app. Nothing outside the compose project is needed to keep it running.
 `sharp` needs its prebuilt binary for `linuxmusl` in the Alpine image; `npm ci` in the final stage handles it, and the Dockerfile must not copy `node_modules` from the build stage across architectures.
 
 ## 14. Non-functional requirements
