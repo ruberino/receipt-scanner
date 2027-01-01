@@ -70,6 +70,47 @@ docker compose up --build
 The app is reachable at `http://localhost:8080`, and `/api/health` returns 200.
 Without `LITESTREAM_BUCKET` set, the container starts and logs a warning that data is lost on restart; with it set, `start.sh` restores from the replica on boot and replicates continuously.
 
+### Running it at home
+
+`docker compose up -d` starts everything, and it all runs only while the compose project does.
+The containers restart by themselves after a reboot once Docker is running, until `docker compose stop`.
+Rebuild after an update with `docker compose up -d --build`.
+When you run the image like this, set `NODE_ENV=production` in `.env` (or remove the line), or the client is not served.
+Without Litestream the data lives in the `data` volume and survives restarts and rebuilds.
+
+**Daily copies.** The `backup` service writes `./backups/receipt-scanner-YYYY-MM-DD.db` at 20:00 Europe/Oslo, and at start if today has none.
+Each copy passes SQLite's integrity check before it gets that name, and the 30 newest are kept.
+The files hold the household's private data and sit on the same disk as the app, so copy them elsewhere too.
+`docker compose logs backup` shows failed copies.
+
+On Linux the service runs as user 1000, so create the folder before the first start and let that user write to it:
+
+```bash
+mkdir -p backups && sudo chown 1000:1000 backups
+```
+
+Docker Desktop on Windows needs nothing.
+
+To put a copy back, stop the app and let SQLite write the copy over the database.
+Do not copy the file by hand: a leftover `-wal` file from the old database would damage it.
+
+```bash
+docker compose stop
+docker compose run --rm --no-deps backup node -e "require('better-sqlite3')('/backups/receipt-scanner-YYYY-MM-DD.db').backup('/data/receipt-scanner.db').then(() => console.log('restored'))"
+docker compose up -d
+```
+
+**Public address.** For a fixed HTTPS address through [ngrok](https://ngrok.com), set these in `.env` and run `docker compose up -d` again:
+
+```bash
+COMPOSE_PROFILES=tunnel
+NGROK_AUTHTOKEN=...
+NGROK_DOMAIN=your-name.ngrok-free.app
+```
+
+The address is reachable by anyone, so use a strong `APP_PASSWORD`.
+Removing the profile from `.env` does not stop a tunnel that is already running: run `docker compose --profile tunnel stop tunnel` first.
+
 ### Restore drill
 
 Repeat this after any change to `start.sh` or `litestream.yml` (ADR-0011).
