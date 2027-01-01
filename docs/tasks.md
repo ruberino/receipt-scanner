@@ -983,6 +983,22 @@ Tests: the read-time guard in all four response shapes; the warning intact with 
 
 ---
 
+## T56 — Pull request templates per type
+
+Goal: an agent opens a pull request with the right sections for its type, without asking or guessing.
+
+Files: `.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/`, `AGENTS.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- There is a template for `feat`, `fix`, `chore` and `docs`, each with its instructions in comments.
+- `AGENTS.md` says which one to use and the command to open the pull request with it.
+- `AGENTS.md` says who merges: Ruben, with auto-merge.
+
+Tests: none, this is documentation.
+
+---
+
 ## T42 — Slipp et bilde på /scan
 
 Goal: an image dragged onto `/scan` from the file manager, the desktop or another window is uploaded exactly as one chosen through `Velg fra bilder`, with no second upload path and nothing added to the resting layout.
