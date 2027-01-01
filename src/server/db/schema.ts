@@ -208,3 +208,22 @@ export const shoppingListProposals = sqliteTable(
   },
   (table) => [index('shopping_list_proposals_list').on(table.listId)],
 );
+
+/** What annoys and what gets used (T59, ADR-0023). `page` is a route pattern, never a concrete id. */
+export const usageEvents = sqliteTable(
+  'usage_events',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    kind: text('kind').notNull(),
+    page: text('page').notNull(),
+    detail: text('detail').notNull(),
+    durationMs: integer('duration_ms'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    check(
+      'usage_events_kind_check',
+      sql`${table.kind} in ('feedback', 'search_miss', 'client_error', 'slow', 'api_error', 'action', 'server_error')`,
+    ),
+  ],
+);

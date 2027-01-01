@@ -104,6 +104,7 @@ function GroupPicker({ product, onDone }: { product: ProductDetail; onDone: () =
           <button
             type="button"
             onClick={handleCreateGroup}
+            data-usage="group-products"
             disabled={createGroup.isPending || groupName.trim().length === 0}
             className="btn btn-primary"
           >
@@ -142,6 +143,7 @@ function GroupPicker({ product, onDone }: { product: ProductDetail; onDone: () =
               <button
                 type="button"
                 onClick={() => handlePick(candidate)}
+                data-usage="group-products"
                 disabled={attachParent.isPending}
                 className="option"
               >
@@ -156,6 +158,7 @@ function GroupPicker({ product, onDone }: { product: ProductDetail; onDone: () =
         <button
           type="button"
           onClick={handleCreateSolo}
+          data-usage="group-products"
           disabled={createGroup.isPending}
           className="btn self-start px-0 text-accent"
         >
@@ -288,6 +291,7 @@ function MergeSearch({ product, onDone }: { product: ProductDetail; onDone: () =
               <button
                 type="button"
                 onClick={() => handlePick(candidate)}
+                data-usage="merge-product"
                 disabled={merge.isPending}
                 className="option"
               >

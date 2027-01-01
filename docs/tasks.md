@@ -1284,3 +1284,23 @@ Acceptance criteria:
 
 Tests: red first for the twice-bought product, the new household, the weekly staple ranking first, the lapsed product, the cap and mixed units.
 
+---
+
+## T59 — Bruksloggen: hva virker, og hva irriterer
+
+Goal: after a few shopping trips the household can be told what works and what is annoying, without having done anything for it (ADR-0023).
+
+Files: `src/shared/usage.ts`, `src/server/domain/usage.ts`, the usage events route, `src/server/app.ts`, the schema and a migration, `src/client/lib/usage.ts` and its hooks, `FeedbackButton.tsx`, `data-usage` attributes, tests, `docs/architecture.md`, `docs/adr/0023-usage-log-in-own-database.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- `POST /api/usage-events` takes a batch of at most 50 behind the cookie, refuses `server_error`, and stores route patterns only.
+- A 5xx is stored as `server_error`; a failed write changes nothing in the response.
+- `GET /api/usage-events/summary` lists feedback, grouped misses, errors and slow calls, and every known action, unused ones with 0.
+- Rows older than 180 days are deleted at startup, except feedback.
+- The client records misses, errors, failed and slow calls and button presses without ever getting in the way, and nothing from `/login` or when logged out.
+- `Dette irriterte meg` is on every logged-in page; a failed send keeps the text.
+- The five checks pass in the container; no extraction eval (no prompt, model or LLM schema change).
+
+Tests: red first for each rule.
+

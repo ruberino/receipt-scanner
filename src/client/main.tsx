@@ -1,11 +1,19 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router';
 import App from './App.tsx';
+import { logUsage, startUsageLog } from './lib/usage.ts';
 import './styles.css';
 
-const queryClient = new QueryClient();
+startUsageLog();
+
+const queryClient = new QueryClient({
+  // A failed load is what the pages show as "Noe gikk galt".
+  queryCache: new QueryCache({
+    onError: (error) => logUsage('client_error', `Lasting feilet: ${error.message}`),
+  }),
+});
 
 const container = document.getElementById('root');
 if (!container) {

@@ -111,6 +111,7 @@ describe('database schema and migrations', () => {
       'shopping_list_items',
       'shopping_list_proposals',
       'shopping_lists',
+      'usage_events',
     ]);
   });
 

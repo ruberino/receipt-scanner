@@ -1,3 +1,6 @@
+import { routePattern } from '../../shared/usage.ts';
+import { logUsage } from '../lib/usage.ts';
+
 export type ApiErrorBody = {
   code: string;
   message: string;
@@ -30,6 +33,33 @@ export function setOnUnauthorized(handler: (() => void) | null): void {
 
 const LOGIN_PATH = '/api/auth/login';
 
+const SLOW_AFTER_MS = 1000;
+/** Waiting on a model or an outside service is not news. Image uploads do not go through here. */
+const SLOW_BY_DESIGN = /\/(proposals|prices|rematch)$/;
+
+async function loggedFetch(path: string, init: RequestInit): Promise<Response> {
+  const route = routePattern(path);
+  const call = `${init.method ?? 'GET'} ${route}`;
+  const startedAt = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      logUsage('api_error', `${call} network`);
+    }
+    throw error;
+  }
+  if (response.status >= 500) {
+    logUsage('api_error', `${call} ${response.status}`);
+  }
+  const durationMs = Date.now() - startedAt;
+  if (durationMs > SLOW_AFTER_MS && !SLOW_BY_DESIGN.test(route)) {
+    logUsage('slow', call, durationMs);
+  }
+  return response;
+}
+
 async function parseErrorBody(response: Response): Promise<ApiErrorBody> {
   try {
     const body = (await response.json()) as { error: ApiErrorBody };
@@ -47,7 +77,7 @@ export async function fetchJson<T>(path: string, init: RequestInit = {}): Promis
     headers['Content-Type'] = 'application/json';
   }
 
-  const response = await fetch(path, { ...init, credentials: 'same-origin', headers });
+  const response = await loggedFetch(path, { ...init, credentials: 'same-origin', headers });
 
   if (!response.ok) {
     const errorBody = await parseErrorBody(response);

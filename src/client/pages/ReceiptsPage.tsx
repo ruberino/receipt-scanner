@@ -288,6 +288,7 @@ function ReceiptRow({ receipt }: { receipt: ReceiptSummary }) {
           <button
             type="button"
             onClick={handleScan}
+            data-usage="scan"
             disabled={scan.isPending}
             className="btn btn-primary px-3"
           >
@@ -336,6 +337,7 @@ export default function ReceiptsPage() {
         <button
           type="button"
           onClick={() => void handleScanAll()}
+          data-usage="scan"
           disabled={scanAll.isPending}
           className="btn btn-primary"
         >

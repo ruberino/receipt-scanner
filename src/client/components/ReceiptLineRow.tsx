@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { LineKind, ReceiptLine } from '../../shared/schemas.ts';
 import { parseNok } from '../../shared/money.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
+import { useShownError } from '../lib/useShownError.ts';
 import { formatOre, formatQuantity } from '../lib/format.ts';
 import { useDeleteReceiptLine, useUpdateReceiptLineFields } from '../api/queries.ts';
 import ProductPicker from './ProductPicker.tsx';
@@ -35,6 +36,7 @@ export default function ReceiptLineRow({ line, receiptId }: ReceiptLineRowProps)
   const [amountText, setAmountText] = useState(() => krText(line.totalOre));
   const [kind, setKind] = useState<LineKind>(line.kind);
   const [amountError, setAmountError] = useState<string | null>(null);
+  useShownError(amountError);
   const updateFields = useUpdateReceiptLineFields(receiptId);
   const deleteLine = useDeleteReceiptLine(receiptId);
   const { showToast } = useToast();
@@ -176,7 +178,12 @@ export default function ReceiptLineRow({ line, receiptId }: ReceiptLineRowProps)
       </div>
       <div className="flex flex-shrink-0 flex-col items-end gap-2">
         <p className="whitespace-nowrap">{formatOre(line.totalOre)}</p>
-        <button type="button" onClick={openEdit} className="btn btn-quiet px-0 text-meta">
+        <button
+          type="button"
+          onClick={openEdit}
+          data-usage="edit-line"
+          className="btn btn-quiet px-0 text-meta"
+        >
           Rediger
         </button>
       </div>

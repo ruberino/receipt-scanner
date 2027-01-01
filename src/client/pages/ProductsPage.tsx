@@ -5,6 +5,7 @@ import { apiErrorMessage } from '../lib/errorMessage.ts';
 import { normalizeText } from '../../shared/normalize.ts';
 import { formatRelativeDate } from '../lib/format.ts';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
+import { useSearchMiss } from '../lib/useSearchMiss.ts';
 import { useCreateProductGroup, useGroupCandidates, useProducts } from '../api/queries.ts';
 import { useToast } from '../components/Toast.tsx';
 
@@ -134,6 +135,7 @@ function GroupCandidateRow({
         <button
           type="button"
           onClick={handleCreate}
+          data-usage="group-products"
           disabled={createGroup.isPending || name.trim().length === 0}
           className="btn btn-primary"
         >
@@ -200,6 +202,7 @@ export default function ProductsPage() {
   // is filtered out of `data` by the search text (T40, ADR-0019).
   const { data: allProducts } = useProducts();
   const { data, isPending, isError } = useProducts({ q: debouncedQuery, includeSuppressed });
+  useSearchMiss(query, debouncedQuery, data);
   const idsInResult = new Set((data ?? []).map((product) => product.id));
   const namesById = new Map((allProducts ?? []).map((product) => [product.id, product.name]));
   // A search only returns what matches it, so every variant in a searched result is shown.
