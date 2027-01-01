@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { formatOre } from '../../shared/money.ts';
 import type { PriceChange } from '../../shared/schemas.ts';
 import { formatWholeKroner } from '../lib/format.ts';
+import { loadErrorText } from '../api/client.ts';
 
 /** `10,00 → 16,90 kr (+69 %)`, with `/kg` or `/l` when the price is not per item. */
 function riseLabel({ beforeOre, nowOre, percent, unit }: PriceChange): string {
@@ -14,16 +15,18 @@ export default function DearerSection({
   changes,
   isPending,
   isError,
+  error,
 }: {
   changes: PriceChange[] | undefined;
   isPending: boolean;
   isError: boolean;
+  error: unknown;
 }) {
   return (
     <section className="stack">
       <h3 className="eyebrow">Dette har blitt dyrere</h3>
       {isPending && <p className="text-ink-muted">Laster …</p>}
-      {isError && <p>Noe gikk galt</p>}
+      {isError && <p>{loadErrorText(error, 'Noe gikk galt')}</p>}
       {changes?.length === 0 && (
         <p className="text-ink-muted">Ingen faste varer har blitt tydelig dyrere.</p>
       )}

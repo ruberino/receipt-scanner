@@ -74,3 +74,17 @@ describe('static serving and SPA fallback in production', () => {
     expect(response.json().error.code).toBe('NOT_FOUND');
   });
 });
+
+describe('what a phone may cache (T64)', () => {
+  it.each(['/', '/index.html', '/sw.js', '/receipts'])(
+    'has the browser revalidate %s',
+    async (url) => {
+      app = createProductionApp();
+
+      const response = await app.inject({ method: 'GET', url, headers: { accept: 'text/html' } });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('no-cache');
+    },
+  );
+});

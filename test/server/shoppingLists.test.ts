@@ -767,6 +767,25 @@ describe('PATCH /api/shopping-list-items/:id', () => {
       category: 'Meieri',
     });
   });
+  it('is safe to repeat, as a phone sending a queued check-off may (T64)', async () => {
+    app = createTestApp();
+    cookie = await loginCookie(app);
+    const itemId = insertItem(insertOpenList(), 1);
+    const server = app;
+    const send = () =>
+      server.inject({
+        method: 'PATCH',
+        url: `/api/shopping-list-items/${itemId}`,
+        payload: { checked: true },
+        headers: { cookie },
+      });
+
+    const first = await send();
+    const second = await send();
+
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toEqual(first.json());
+  });
 });
 
 describe('DELETE /api/shopping-list-items/:id', () => {

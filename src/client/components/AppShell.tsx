@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { setUsageSession } from '../lib/usage.ts';
+import { useSyncPendingChecks } from '../lib/useSyncPendingChecks.ts';
 import FeedbackButton from './FeedbackButton.tsx';
 
 const tabs = [
@@ -11,6 +12,8 @@ const tabs = [
 ];
 
 export default function AppShell() {
+  useSyncPendingChecks();
+
   useEffect(() => {
     setUsageSession(true);
     return () => setUsageSession(false);

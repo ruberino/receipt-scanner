@@ -215,13 +215,17 @@ describe('uploadFile', () => {
     expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 
-  it('rejects a network error with status 0 and the generic message', async () => {
+  it('rejects a network error with status 0 and says that there is no network', async () => {
     const promise = uploadFile('/api/receipts', new Blob(['x']));
 
     lastXhr().onerror!();
 
     const error = await promise.catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ApiRequestError);
-    expect(error).toMatchObject({ status: 0, code: 'INTERNAL', message: 'Noe gikk galt' });
+    expect(error).toMatchObject({
+      status: 0,
+      code: 'NETWORK',
+      message: 'Uten nett. Dette krever dekning.',
+    });
   });
 });

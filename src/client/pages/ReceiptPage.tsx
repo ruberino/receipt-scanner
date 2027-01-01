@@ -17,6 +17,7 @@ import {
 import ReceiptLineRow from '../components/ReceiptLineRow.tsx';
 import ReceiptStatusBadge from '../components/ReceiptStatusBadge.tsx';
 import { useToast } from '../components/Toast.tsx';
+import { loadErrorText } from '../api/client.ts';
 
 const PROCESSING_LABELS: Record<'pending' | 'processing', string> = {
   pending: 'I kø…',
@@ -528,7 +529,7 @@ function ReceiptActions({ receipt }: { receipt: ReceiptDetail }) {
 export default function ReceiptPage() {
   const params = useParams<{ id: string }>();
   const id = Number(params.id);
-  const { data, isPending, isError } = useReceipt(id);
+  const { data, isPending, error } = useReceipt(id);
   const scan = useScanReceipt();
   const { showToast } = useToast();
   useInvalidateShoppingListsOnDone(data?.status);
@@ -537,8 +538,8 @@ export default function ReceiptPage() {
     return <p className="page text-ink-muted">Laster …</p>;
   }
 
-  if (isError || !data) {
-    return <p className="page">Fant ikke kvitteringen.</p>;
+  if (!data) {
+    return <p className="page">{loadErrorText(error, 'Fant ikke kvitteringen.')}</p>;
   }
 
   if (data.status === 'uploaded') {
