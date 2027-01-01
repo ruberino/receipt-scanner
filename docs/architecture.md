@@ -720,6 +720,9 @@ Bottom navigation: Handleliste (`/`), Skann (`/scan`), Kvitteringer (`/receipts`
 - UI text in Norwegian bokmål; code in English.
 - Amounts render with `formatOre`: `43,80 kr`; negative amounts with a leading minus.
 - `ProductPicker` is a combobox that searches `/api/products?q=` with 200 ms debounce and offers "Opprett «…»" when there is no exact match.
+- A product search popover ranks the exact match first, then prefix matches, then the rest in the server's order, shows at most 20 with a hint, and scrolls. Enter chooses only an exact normalized match; otherwise it creates or adds the typed text, and it changes nothing in a field holding the line's current product (T52).
+- `/products` renders 100 products at a time with `Vis flere`; search covers all of them (T52).
+- The open shopping list is refetched every 15 s while the page is visible, and the optimistic check-off gives way to the server's state once the save and its refetch are done (T52).
 - Receipt polling uses TanStack Query `refetchInterval` of 2 000 ms only while status is `pending` or `processing`, and stops otherwise.
 - Checking an item on the shopping list is optimistic; failure reverts and shows a toast.
   Removing an item is deferred the same way: the row hides at once and a 6 s `Angre` toast can bring it back with nothing sent; otherwise the delete goes out when the toast expires, a second removal starts, or the list view unmounts, so an item removed just before the app is closed simply stays on the list (T31).
