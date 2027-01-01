@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { receiptImages, receipts, shoppingLists } from '../../src/server/db/schema.ts';
+import { receiptImages, receipts } from '../../src/server/db/schema.ts';
 import { FakeLlmClient } from '../../src/server/llm/FakeLlmClient.ts';
 import type { LlmClient } from '../../src/server/llm/LlmClient.ts';
 import { createTestApp } from '../helpers/createTestApp.ts';
@@ -107,19 +107,6 @@ function failMatching() {
   app.sqlite.exec(
     "CREATE TRIGGER fail_matching BEFORE INSERT ON products BEGIN SELECT RAISE(ABORT, 'boom'); END",
   );
-}
-
-function insertDoneList(): number {
-  return app.db
-    .insert(shoppingLists)
-    .values({
-      weekStart: '2026-09-07',
-      status: 'done',
-      createdAt: '2026-09-10T08:00:00.000Z',
-      completedAt: '2026-09-10T10:00:00.000Z',
-    })
-    .returning()
-    .get().id;
 }
 
 describe('POST /api/receipts/:id/scan on a done receipt', () => {
@@ -226,25 +213,10 @@ describe('POST /api/receipts/:id/scan on a done receipt', () => {
     expect(retried.lines[0].quantity).toBe(3);
   });
 
-  it('does not link a receipt the household has unlinked from its shopping list', async () => {
-    const today = reading({ purchasedAt: '2026-09-10' });
-    await start(new FakeLlmClient([today, matching, today]));
-    insertDoneList();
-    const id = await upload();
-    await scan(id);
-    expect((await detail(id)).shoppingListId).not.toBeNull();
-    await request('PATCH', `/api/receipts/${id}`, { shoppingListId: null });
-
-    await scan(id);
-
-    expect((await detail(id)).shoppingListId).toBeNull();
-  });
-
   it('treats a retry as a first reading when the first one never finished', async () => {
     const first = reading({ purchasedAt: '2026-09-10', storeName: 'Feil navn' });
     const second = reading({ purchasedAt: '2026-09-10' });
     await start(new FakeLlmClient([first, matching, failure, second, matching]));
-    const listId = insertDoneList();
     const id = await upload();
     failMatching();
     await scan(id);
@@ -258,7 +230,6 @@ describe('POST /api/receipts/:id/scan on a done receipt', () => {
     expect(await detail(id)).toMatchObject({
       status: 'done',
       storeName: 'Testbutikken',
-      shoppingListId: listId,
       errorMessage: null,
     });
   });

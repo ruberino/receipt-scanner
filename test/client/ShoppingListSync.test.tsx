@@ -69,8 +69,6 @@ function fakeFetch(url: string, init?: RequestInit): Promise<Response> {
     createdAt: '2026-09-06T00:00:00.000Z',
     completedAt: null,
     items: serverItems,
-    receipts: [],
-    trip: null,
   };
   return Promise.resolve(json(list));
 }

@@ -23,8 +23,6 @@ function list(overrides: Partial<ShoppingList> = {}): ShoppingList {
     createdAt: '2026-08-31T00:00:00.000Z',
     completedAt: '2026-09-07T12:00:00.000Z',
     items: [],
-    receipts: [],
-    trip: null,
     ...overrides,
   };
 }
@@ -49,7 +47,7 @@ function renderPage() {
   );
 }
 
-describe('ShoppingListDetailPage (T39)', () => {
+describe('ShoppingListDetailPage', () => {
   it('shows a loading state before the first fetch resolves', () => {
     mockList(undefined, { isPending: true, isError: false });
 
@@ -83,24 +81,31 @@ describe('ShoppingListDetailPage (T39)', () => {
     expect(screen.getByText(/Fullført/)).toBeInTheDocument();
   });
 
-  it('links the receipts as "store, date, total"', () => {
+  it('shows the items of a completed list and no comparison', () => {
     mockList(
       list({
-        receipts: [
+        items: [
           {
-            id: 42,
-            status: 'done',
-            storeName: 'Kiwi',
-            purchasedAt: '2026-09-07',
-            totalOre: 41200,
-            lineCount: 5,
-            warnings: [],
-            errorMessage: null,
-            possibleDuplicateOf: null,
-            reviewedAt: null,
-            createdAt: '2026-09-07T00:00:00.000Z',
-            updatedAt: '2026-09-07T00:00:00.000Z',
-            shoppingListId: 9,
+            id: 1,
+            productId: 5,
+            name: 'Lettmelk 1 l',
+            quantityText: '2 stk',
+            source: 'suggested',
+            reason: null,
+            checked: true,
+            position: 1,
+            category: null,
+          },
+          {
+            id: 2,
+            productId: null,
+            name: 'Brød',
+            quantityText: null,
+            source: 'manual',
+            reason: null,
+            checked: false,
+            position: 2,
+            category: null,
           },
         ],
       }),
@@ -108,79 +113,10 @@ describe('ShoppingListDetailPage (T39)', () => {
 
     renderPage();
 
-    const link = screen.getByRole('link', { name: /Kiwi, 7\. sep\., 412,00\s*kr/ });
-    expect(link).toHaveAttribute('href', '/receipts/42');
-  });
-
-  it('shows the null-trip message and how to link a receipt', () => {
-    mockList(list({ trip: null }));
-
-    renderPage();
-
-    expect(
-      screen.getByText('Ingen kvittering er knyttet til denne listen ennå.'),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/kvitteringssiden/)).toBeInTheDocument();
-    expect(screen.queryByText('Handleturen')).not.toBeInTheDocument();
-  });
-
-  it('renders the three groups with counts, source chips, and Avkrysset for a checked-but-not-bought item', () => {
-    mockList(
-      list({
-        trip: {
-          planned: [
-            {
-              itemId: 1,
-              name: 'Lettmelk 1 l',
-              quantityText: '2 stk',
-              source: 'suggested',
-              checked: false,
-              status: 'bought',
-            },
-            {
-              itemId: 2,
-              name: 'Godteri',
-              quantityText: null,
-              source: 'ai',
-              checked: false,
-              status: 'bought',
-            },
-            {
-              itemId: 3,
-              name: 'Brød',
-              quantityText: null,
-              source: 'manual',
-              checked: true,
-              status: 'notBought',
-            },
-          ],
-          unplanned: [
-            { productId: 5, name: 'Banan', quantity: 6, unit: 'stk' },
-            { productId: null, name: 'Kjeks', quantity: 1, unit: null },
-          ],
-          counts: { planned: 3, bought: 2, notBought: 1, unplanned: 2 },
-          receiptIds: [42],
-        },
-      }),
-    );
-
-    renderPage();
-
-    expect(screen.getByText('Handleturen')).toBeInTheDocument();
-    expect(screen.getByText('Kjøpt som planlagt (2)')).toBeInTheDocument();
-    expect(screen.getByText('Ikke kjøpt (1)')).toBeInTheDocument();
-    expect(screen.getByText('Utenom lista (2)')).toBeInTheDocument();
-
     expect(screen.getByText('Lettmelk 1 l')).toBeInTheDocument();
-    expect(screen.getByText('Forslag')).toBeInTheDocument();
-    expect(screen.getByText('Godteri')).toBeInTheDocument();
-    expect(screen.getByText('AI')).toBeInTheDocument();
+    expect(screen.getByText('2 stk')).toBeInTheDocument();
     expect(screen.getByText('Brød')).toBeInTheDocument();
-    expect(screen.getByText('Manuell')).toBeInTheDocument();
-    expect(screen.getByText('Avkrysset')).toBeInTheDocument();
-
-    const productLink = screen.getByRole('link', { name: 'Banan' });
-    expect(productLink).toHaveAttribute('href', '/products/5');
-    expect(screen.getByText('Kjeks')).toBeInTheDocument();
+    expect(screen.getAllByText('Avkrysset')).toHaveLength(1);
+    expect(screen.queryByText(/Handleturen|kvittering/i)).not.toBeInTheDocument();
   });
 });

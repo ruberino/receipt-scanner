@@ -5,12 +5,7 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  receiptImages,
-  receiptLines,
-  receipts,
-  shoppingLists,
-} from '../../src/server/db/schema.ts';
+import { receiptImages, receiptLines, receipts } from '../../src/server/db/schema.ts';
 import { FakeLlmClient, type ScriptedResult } from '../../src/server/llm/FakeLlmClient.ts';
 import { createTestApp } from '../helpers/createTestApp.ts';
 import { loginCookie } from '../helpers/login.ts';
@@ -434,23 +429,5 @@ describe('POST /api/receipts/import', () => {
     const small = await start([], { MAX_UPLOAD_BYTES: '100000' });
     const response = await small.post(importBody({ imageBase64: noise.toString('base64') }));
     expect(response.statusCode).toBe(413);
-  });
-
-  it('links the list completed on the purchase date, also when the import comes days later', async () => {
-    const { app, post, detail } = await start();
-    const list = app.db
-      .insert(shoppingLists)
-      .values({
-        weekStart: '2026-09-28',
-        status: 'done',
-        createdAt: '2026-09-28T10:00:00.000Z',
-        completedAt: '2026-10-03T15:00:00.000Z',
-      })
-      .returning()
-      .get();
-
-    const { id } = (await post(importBody({ purchasedAt: '2026-10-03' }))).json();
-
-    expect((await detail(id)).shoppingListId).toBe(list.id);
   });
 });

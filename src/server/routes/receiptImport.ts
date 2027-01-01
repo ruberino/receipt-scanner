@@ -6,8 +6,6 @@ import { receiptImages, receiptLines, receipts } from '../db/schema.ts';
 import { applyExtraction, findPossibleDuplicate } from '../domain/extraction.ts';
 import { findImportedReceipt, importMarkers } from '../domain/importReceipt.ts';
 import { matchLines, type MatchLinesWarning } from '../domain/matching.ts';
-import { findTripList } from '../domain/tripLink.ts';
-import { loadRecentDoneListCandidates } from '../jobs/receiptProcessor.ts';
 import { ConflictError, PayloadTooLargeError, ValidationError } from '../lib/errors.ts';
 import { normaliseImage } from '../lib/images.ts';
 
@@ -113,11 +111,6 @@ export default async function receiptImportRoutes(
       }
 
       const now = new Date().toISOString();
-      const shoppingListId = findTripList(
-        applied.purchasedAt,
-        // Counted from the purchase, not from today: an import can come a week later.
-        loadRecentDoneListCandidates(app.db, new Date(applied.purchasedAt)),
-      );
       const { id } = app.db
         .insert(receipts)
         .values({
@@ -128,7 +121,6 @@ export default async function receiptImportRoutes(
           extractionJson: JSON.stringify(extraction),
           ...importMarkers(source, ref),
           reviewedAt: now,
-          shoppingListId,
           createdAt: now,
           updatedAt: now,
         })

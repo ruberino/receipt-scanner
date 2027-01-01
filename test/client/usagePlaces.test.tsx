@@ -260,8 +260,6 @@ describe('usage in the app', () => {
       possibleDuplicateOf: null,
       reviewedAt: null,
       createdAt: '2027-01-02T00:00:00.000Z',
-      shoppingListId: null,
-      shoppingList: null,
       imageUrl: '/api/receipts/9/image',
       lines: [
         {

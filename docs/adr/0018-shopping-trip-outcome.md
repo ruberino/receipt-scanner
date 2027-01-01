@@ -1,6 +1,6 @@
 # ADR-0018: A receipt belongs to a list; the outcome is computed, not stored
 
-- Status: Accepted
+- Status: Withdrawn (2027-01-01, T68): the comparison did not feed the suggestions, which learn from the receipts directly, and it was of little use to read. `receipts.shopping_list_id` and its data stay, no longer written.
 - Date: 2026-09-07
 
 ## Context

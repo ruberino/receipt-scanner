@@ -23,7 +23,7 @@ To change a decision, write a new ADR that supersedes the old one and link both 
 | [0015](0015-selectable-openai-compatible-llm-provider.md) | Selectable OpenAI-compatible LLM provider (Kimi or Grok) | Superseded in part by ADR-0017 and ADR-0021 |
 | [0016](0016-llm-shopping-list-proposal.md) | An LLM proposal beside the rule engine, user-triggered and reviewed | Superseded in part by ADR-0017 |
 | [0017](0017-llm-provider-per-purpose.md) | One LLM provider per purpose | Accepted |
-| [0018](0018-shopping-trip-outcome.md) | A receipt belongs to a list; the outcome is computed, not stored | Accepted |
+| [0018](0018-shopping-trip-outcome.md) | A receipt belongs to a list; the outcome is computed, not stored | Withdrawn (T68) |
 | [0019](0019-product-groups-fold-variants.md) | A parent product folds its variants | Superseded in part by ADR-0025 |
 | [0020](0020-subtractive-design-tokens.md) | Subtractive design with one set of tokens | Accepted |
 | [0021](0021-kimi-k3-reasoning-effort.md) | Kimi K3 with a reasoning effort, replacing the retired K2 series | Accepted |
