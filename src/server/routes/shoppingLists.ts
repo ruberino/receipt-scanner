@@ -19,7 +19,7 @@ import {
   shoppingLists,
 } from '../db/schema.ts';
 import { computeSuggestions } from '../domain/suggestions.ts';
-import { loadProductHistories } from '../domain/productStats.ts';
+import { dropFuturePurchases, loadProductHistories } from '../domain/productStats.ts';
 import {
   buildProposalContext,
   type PreviousProposal,
@@ -295,6 +295,26 @@ function loadPreviousProposals(db: AppDatabase, listId: number): PreviousProposa
     }));
 }
 
+/** Names the household said never to suggest, a suppressed group's variants included. */
+function loadSuppressedNames(db: AppDatabase): string[] {
+  const rows = db
+    .select({
+      id: products.id,
+      name: products.name,
+      parentId: products.parentId,
+      suppressed: products.suppressed,
+    })
+    .from(products)
+    .all();
+  const suppressedIds = new Set(rows.filter((row) => row.suppressed === 1).map((row) => row.id));
+  return rows
+    .filter(
+      (row) =>
+        suppressedIds.has(row.id) || (row.parentId !== null && suppressedIds.has(row.parentId)),
+    )
+    .map((row) => row.name);
+}
+
 export default async function shoppingListsRoutes(
   app: FastifyInstance,
   options: ShoppingListsRouteOptions,
@@ -308,7 +328,10 @@ export default async function shoppingListsRoutes(
 
     const now = options.now().toISOString();
     const today = todayInOslo(options.now());
-    const suggestions = computeSuggestions(loadProductHistories(app.db), today);
+    const suggestions = computeSuggestions(
+      dropFuturePurchases(loadProductHistories(app.db), today),
+      today,
+    );
 
     const created = app.sqlite.transaction(() => {
       const list = app.db
@@ -545,7 +568,10 @@ export default async function shoppingListsRoutes(
     }
 
     const today = todayInOslo(options.now());
-    const suggestions = computeSuggestions(loadProductHistories(app.db), today);
+    const suggestions = computeSuggestions(
+      dropFuturePurchases(loadProductHistories(app.db), today),
+      today,
+    );
 
     const existingProductIds = new Set(
       app.db
@@ -632,7 +658,13 @@ export default async function shoppingListsRoutes(
       request.log,
     );
 
-    const result = await runProposal(app.llm, context, params.id, request.log);
+    const result = await runProposal(
+      app.llm,
+      context,
+      params.id,
+      request.log,
+      loadSuppressedNames(app.db),
+    );
 
     const now = options.now().toISOString();
     const created = app.db

@@ -236,3 +236,14 @@ export function loadProductHistoriesUnfolded(db: AppDatabase): ProductHistory[] 
     variants: [],
   }));
 }
+
+/** A date after today is a misread receipt, and must not count as the last time something was
+ * bought. */
+export function dropFuturePurchases(histories: ProductHistory[], today: string): ProductHistory[] {
+  return histories
+    .map((history) => ({
+      ...history,
+      purchases: history.purchases.filter((purchase) => purchase.date <= today),
+    }))
+    .filter((history) => history.purchases.length > 0);
+}

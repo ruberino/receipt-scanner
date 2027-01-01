@@ -35,3 +35,11 @@ Ruben asked whether two flavours of the same yoghurt should be one product; the 
 - A separate `product_groups` table: rejected — a parent that is a product already has a name, a category, a `suppressed` flag and a page, and can be matched by a receipt line directly; a second table would duplicate all of that.
 - Nesting deeper than one level: rejected — no case in a household's groceries justifies the complexity, and the fold stays a single pass.
 - Letting the matcher create groups: rejected — the matcher is a best-effort LLM step (ADR-0004); grouping changes what the household is asked to buy and stays a human decision.
+
+## Amendment, 2027-01-01 (T51): a merge keeps the group
+
+Merging a parent into another product used to ungroup its variants silently, which contradicted the third consequence's intent that only the household changes a group.
+The variants now move to the merge target, or to the target's parent when the target is itself a variant, so the depth stays one.
+A target that was a variant of the merged parent becomes the parent of its former siblings.
+This replaces the fourth consequence above.
+

@@ -163,3 +163,23 @@ describe('applyExtraction', () => {
     expect(applied.lines.map((l) => l.lineNo)).toEqual([1, 2, 3, 4]);
   });
 });
+
+describe('applyExtraction — old receipts (T51)', () => {
+  const warningsFor = (purchasedAt: string) =>
+    applyExtraction(remaLikeResult({ purchasedAt }), '2026-09-03', '2026-09-03').warnings;
+
+  it('adds OLD_DATE when the date is more than 180 days before the upload', () => {
+    expect(warningsFor('2026-03-06')).toContain('OLD_DATE');
+    expect(warningsFor('2026-03-07')).not.toContain('OLD_DATE');
+  });
+
+  it('measures from the upload date, not the scan date', () => {
+    const applied = applyExtraction(
+      remaLikeResult({ purchasedAt: '2026-03-07' }),
+      '2026-12-01',
+      '2026-09-03',
+    );
+
+    expect(applied.warnings).not.toContain('OLD_DATE');
+  });
+});
