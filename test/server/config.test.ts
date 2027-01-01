@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../../src/server/config.ts';
+import { configWarnings, loadConfig } from '../../src/server/config.ts';
 
 const validEnv: Record<string, string> = {
   APP_PASSWORD: 'a-valid-password',
@@ -26,9 +26,9 @@ describe('loadConfig', () => {
       llmProviderPropose: 'kimi',
       llmMaxRetries: 0,
       moonshotApiKey: validEnv.MOONSHOT_API_KEY,
-      kimiModel: 'kimi-k2.6',
+      kimiModel: 'kimi-k3.1-pro',
       kimiBaseUrl: 'https://api.moonshot.ai/v1',
-      kimiThinking: 'disabled',
+      kimiReasoningEffort: 'low',
       kimiTimeoutMs: 120_000,
       xaiApiKey: undefined,
       xaiModel: 'grok-4.6',
@@ -48,7 +48,7 @@ describe('loadConfig', () => {
       DATABASE_PATH: '/data/receipt-scanner.db',
       KIMI_MODEL: 'kimi-k3',
       KIMI_BASE_URL: 'https://example.test/v1',
-      KIMI_THINKING: 'enabled',
+      KIMI_REASONING_EFFORT: 'high',
       KIMI_TIMEOUT_MS: '30000',
       LLM_MAX_RETRIES: '3',
       MAX_UPLOAD_BYTES: '1048576',
@@ -63,7 +63,7 @@ describe('loadConfig', () => {
       databasePath: '/data/receipt-scanner.db',
       kimiModel: 'kimi-k3',
       kimiBaseUrl: 'https://example.test/v1',
-      kimiThinking: 'enabled',
+      kimiReasoningEffort: 'high',
       kimiTimeoutMs: 30_000,
       llmMaxRetries: 3,
       maxUploadBytes: 1_048_576,
@@ -94,11 +94,51 @@ describe('loadConfig', () => {
   });
 
   it('rejects values outside the documented sets', () => {
-    expect(() => loadConfig({ ...validEnv, KIMI_THINKING: 'maybe' })).toThrow(/KIMI_THINKING/);
+    expect(() => loadConfig({ ...validEnv, KIMI_REASONING_EFFORT: 'none' })).toThrow(
+      /KIMI_REASONING_EFFORT/,
+    );
     expect(() => loadConfig({ ...validEnv, NODE_ENV: 'staging' })).toThrow(/NODE_ENV/);
     expect(() => loadConfig({ ...validEnv, PORT: 'eighty' })).toThrow(/PORT/);
     expect(() => loadConfig({ ...validEnv, KIMI_BASE_URL: 'not a url' })).toThrow(/KIMI_BASE_URL/);
     expect(() => loadConfig({ ...validEnv, LLM_PROVIDER: 'gpt' })).toThrow(/LLM_PROVIDER/);
+  });
+
+  it('ignores a KIMI_THINKING left over in the environment (T47)', () => {
+    expect(loadConfig({ ...validEnv, KIMI_THINKING: 'maybe' })).toMatchObject({
+      kimiReasoningEffort: 'low',
+    });
+  });
+
+  describe('configWarnings (T47)', () => {
+    it('warns about a retired K2 model when kimi is used for any purpose', () => {
+      const retired = { ...validEnv, KIMI_MODEL: 'kimi-k2.6' };
+
+      expect(configWarnings(loadConfig(retired))).toEqual([expect.stringContaining('retired')]);
+      expect(
+        configWarnings(
+          loadConfig({
+            ...retired,
+            LLM_PROVIDER: 'grok',
+            XAI_API_KEY: 'xai-test-key',
+            LLM_PROVIDER_PROPOSE: 'kimi',
+          }),
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('is silent for the default model, and for a K2 model no call uses', () => {
+      expect(configWarnings(loadConfig(validEnv))).toEqual([]);
+      expect(
+        configWarnings(
+          loadConfig({
+            ...validEnv,
+            KIMI_MODEL: 'kimi-k2.6',
+            LLM_PROVIDER: 'grok',
+            XAI_API_KEY: 'xai-test-key',
+          }),
+        ),
+      ).toEqual([]);
+    });
   });
 
   describe('LLM_PROVIDER=grok (T27)', () => {

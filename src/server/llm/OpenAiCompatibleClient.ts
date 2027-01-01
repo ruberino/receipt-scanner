@@ -1,8 +1,12 @@
 import OpenAI from 'openai';
-import type { Config, KimiThinking, LlmProvider } from '../config.ts';
+import type { Config, KimiReasoningEffort, LlmProvider } from '../config.ts';
 import { ExtractionError, type ExtractionStage } from '../lib/errors.ts';
 import type { JsonCompletionRequest, JsonCompletionResult, LlmClient } from './LlmClient.ts';
 import { PurposeRoutingLlmClient } from './PurposeRoutingLlmClient.ts';
+
+/** K3 models always think and the thinking tokens count against `max_tokens`, so each Kimi call
+ * gets this on top of the budget its caller asked for for the answer itself (ADR-0021). */
+export const KIMI_REASONING_HEADROOM_TOKENS = 14_000;
 
 export type MinimalLogger = {
   info(details: Record<string, unknown>, message?: string): void;
@@ -13,8 +17,8 @@ export type OpenAiCompatibleClientOptions = {
   apiKey: string;
   baseURL: string;
   model: string;
-  /** Moonshot-specific; only sent on the request body when `provider` is `kimi` (ADR-0015). */
-  thinking?: KimiThinking;
+  /** Only sent on the request body when `provider` is `kimi` (ADR-0015, ADR-0021). */
+  reasoningEffort?: KimiReasoningEffort;
   timeoutMs: number;
   /** Explicit, not the OpenAI SDK's own default of 2: one unresponsive call retried twice on top
    * of the full timeout each time can block the queue for several times `timeoutMs`. */
@@ -32,14 +36,15 @@ export type OpenAiCompatibleRequestBody = {
   messages: [{ role: 'system'; content: string }, { role: 'user'; content: ContentPart[] }];
   response_format: { type: 'json_object' };
   max_tokens: number;
-  thinking?: { type: KimiThinking };
+  reasoning_effort?: KimiReasoningEffort;
 };
 
 /** Builds the exact request body sent to the provider, so it can be unit tested without a network
- * call (ADR-0003, ADR-0015). The `thinking` field is Moonshot-specific and only sent for Kimi. */
+ * call (ADR-0003, ADR-0015). For Kimi it adds `reasoning_effort` and the reasoning headroom on
+ * `max_tokens` (ADR-0021). */
 export function buildRequestBody(
   request: JsonCompletionRequest,
-  options: { provider: LlmProvider; model: string; thinking?: KimiThinking },
+  options: { provider: LlmProvider; model: string; reasoningEffort?: KimiReasoningEffort },
 ): OpenAiCompatibleRequestBody {
   const content: ContentPart[] = (request.imageDataUrls ?? []).map((url) => ({
     type: 'image_url' as const,
@@ -57,7 +62,8 @@ export function buildRequestBody(
     max_tokens: request.maxTokens,
   };
   if (options.provider === 'kimi') {
-    body.thinking = { type: options.thinking ?? 'disabled' };
+    body.reasoning_effort = options.reasoningEffort ?? 'low';
+    body.max_tokens += KIMI_REASONING_HEADROOM_TOKENS;
   }
   return body;
 }
@@ -79,7 +85,7 @@ export class OpenAiCompatibleClient implements LlmClient {
   /** Public so `createLlmClient`'s choice of provider/model is directly testable. */
   readonly provider: LlmProvider;
   readonly model: string;
-  private readonly thinking: KimiThinking | undefined;
+  private readonly reasoningEffort: KimiReasoningEffort | undefined;
   private readonly logger: MinimalLogger;
 
   constructor(options: OpenAiCompatibleClientOptions) {
@@ -93,7 +99,7 @@ export class OpenAiCompatibleClient implements LlmClient {
       });
     this.provider = options.provider;
     this.model = options.model;
-    this.thinking = options.thinking;
+    this.reasoningEffort = options.reasoningEffort;
     this.logger = options.logger;
   }
 
@@ -101,13 +107,13 @@ export class OpenAiCompatibleClient implements LlmClient {
     const body = buildRequestBody(request, {
       provider: this.provider,
       model: this.model,
-      thinking: this.thinking,
+      reasoningEffort: this.reasoningEffort,
     });
     const startedAt = Date.now();
 
     let response;
     try {
-      // The `thinking` field is Moonshot-specific and not part of the OpenAI SDK's own types.
+      // `reasoning_effort` takes values the OpenAI SDK's own types do not list.
       response = await this.client.chat.completions.create(
         body as unknown as OpenAI.ChatCompletionCreateParamsNonStreaming,
       );
@@ -187,7 +193,7 @@ function buildProviderClient(
     apiKey: config.moonshotApiKey!,
     baseURL: config.kimiBaseUrl,
     model: config.kimiModel,
-    thinking: config.kimiThinking,
+    reasoningEffort: config.kimiReasoningEffort,
     timeoutMs: config.kimiTimeoutMs,
     maxRetries: config.llmMaxRetries,
     logger,

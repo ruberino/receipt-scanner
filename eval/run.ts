@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
-import { loadConfig, type KimiThinking, type LlmProvider } from '../src/server/config.ts';
+import { loadConfig, type KimiReasoningEffort, type LlmProvider } from '../src/server/config.ts';
 import { normaliseImage } from '../src/server/lib/images.ts';
 import { runExtraction } from '../src/server/llm/extractReceipt.ts';
 import { EXTRACT_PROMPT_VERSION } from '../src/server/llm/prompts/extractReceipt.prompt.ts';
@@ -40,28 +40,25 @@ export type EvalResults = {
   date: string;
   promptVersion: number;
   model: string;
-  /** `null` for a provider without a thinking mode (grok); T27. */
+  /** `null` for a provider that takes no reasoning effort setting here (grok); T27, T47. */
   provider: LlmProvider;
-  thinking: KimiThinking | null;
+  reasoningEffort: KimiReasoningEffort | null;
   receipts: ReceiptResultRow[];
   aggregate: AggregateMetrics;
 };
 
 /**
- * `<date>-v<promptVersion>-<model>.json`, plus `-thinking`/`-nothinking` for kimi so the two
- * thinking modes never overwrite each other's results (a provider without a thinking mode gets no
- * such suffix, since there is only one setting to compare).
+ * `<date>-v<promptVersion>-<model>.json`, plus `-<reasoningEffort>` for kimi so two efforts never
+ * overwrite each other's results (grok gets no suffix, since there is only one setting to compare).
  */
 function resultsFilename(
   date: string,
   promptVersion: number,
   model: string,
-  provider: LlmProvider,
-  thinking: KimiThinking | null,
+  reasoningEffort: KimiReasoningEffort | null,
 ): string {
-  const thinkingSuffix =
-    provider === 'kimi' ? `-${thinking === 'enabled' ? 'thinking' : 'nothinking'}` : '';
-  return `${date}-v${promptVersion}-${model}${thinkingSuffix}.json`;
+  const effortSuffix = reasoningEffort === null ? '' : `-${reasoningEffort}`;
+  return `${date}-v${promptVersion}-${model}${effortSuffix}.json`;
 }
 
 async function loadExpected(filePath: string): Promise<ExpectedReceipt> {
@@ -102,8 +99,8 @@ async function extractPhoto(llm: LlmClient, photoPath: string) {
 export type RunEvalOptions = {
   llm: LlmClient;
   provider: LlmProvider;
-  /** `null` when `provider` has no thinking mode (grok); T27. */
-  thinking: KimiThinking | null;
+  /** `null` when `provider` takes no reasoning effort setting here (grok); T27, T47. */
+  reasoningEffort: KimiReasoningEffort | null;
   receiptsDir?: string;
   resultsDir?: string;
   promptVersion?: number;
@@ -152,19 +149,13 @@ export async function runEval(options: RunEvalOptions): Promise<EvalResults> {
     promptVersion,
     model,
     provider: options.provider,
-    thinking: options.thinking,
+    reasoningEffort: options.reasoningEffort,
     receipts: rows,
     aggregate,
   };
 
   if (rows.length > 0) {
-    const filename = resultsFilename(
-      date,
-      promptVersion,
-      model,
-      options.provider,
-      options.thinking,
-    );
+    const filename = resultsFilename(date, promptVersion, model, options.reasoningEffort);
     const resultsPath = path.join(resultsDir, filename);
     await writeFile(resultsPath, `${JSON.stringify(results, null, 2)}\n`, 'utf-8');
     console.log(`\nWrote ${resultsPath}`);
@@ -225,14 +216,14 @@ export async function bootstrapExpected(llm: LlmClient, photoPath: string): Prom
 function buildRealLlmClient(): {
   llm: LlmClient;
   provider: LlmProvider;
-  thinking: KimiThinking | null;
+  reasoningEffort: KimiReasoningEffort | null;
 } {
   const config = loadConfig();
   const logger = pino({ level: config.logLevel });
   return {
     llm: createLlmClient(config, logger),
     provider: config.llmProvider,
-    thinking: config.llmProvider === 'kimi' ? config.kimiThinking : null,
+    reasoningEffort: config.llmProvider === 'kimi' ? config.kimiReasoningEffort : null,
   };
 }
 
@@ -265,8 +256,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  const { llm, provider, thinking } = buildRealLlmClient();
-  await runEval({ llm, provider, thinking });
+  const { llm, provider, reasoningEffort } = buildRealLlmClient();
+  await runEval({ llm, provider, reasoningEffort });
 }
 
 const isMainModule =

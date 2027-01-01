@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 const NODE_ENVS = ['development', 'production', 'test'] as const;
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
-const KIMI_THINKING_MODES = ['enabled', 'disabled'] as const;
+// The union over the K3 models; `kimi-k3.1-pro` itself takes only low, high and max (ADR-0021).
+const KIMI_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 const LLM_PROVIDERS = ['kimi', 'grok'] as const;
 
 const envSchema = z
@@ -26,9 +27,9 @@ const envSchema = z
     // top of the full timeout each time can block the queue for several times KIMI_TIMEOUT_MS.
     LLM_MAX_RETRIES: z.coerce.number().int().min(0).default(0),
     MOONSHOT_API_KEY: z.string().optional(),
-    KIMI_MODEL: z.string().min(1).default('kimi-k2.6'),
+    KIMI_MODEL: z.string().min(1).default('kimi-k3.1-pro'),
     KIMI_BASE_URL: z.url().default('https://api.moonshot.ai/v1'),
-    KIMI_THINKING: z.enum(KIMI_THINKING_MODES).default('disabled'),
+    KIMI_REASONING_EFFORT: z.enum(KIMI_REASONING_EFFORTS).default('low'),
     KIMI_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
     XAI_API_KEY: z.string().optional(),
     XAI_MODEL: z.string().min(1).default('grok-4.6'),
@@ -79,7 +80,7 @@ const envSchema = z
 
 export type NodeEnv = (typeof NODE_ENVS)[number];
 export type LogLevel = (typeof LOG_LEVELS)[number];
-export type KimiThinking = (typeof KIMI_THINKING_MODES)[number];
+export type KimiReasoningEffort = (typeof KIMI_REASONING_EFFORTS)[number];
 export type LlmProvider = (typeof LLM_PROVIDERS)[number];
 
 export type Config = {
@@ -97,7 +98,7 @@ export type Config = {
   moonshotApiKey: string | undefined;
   kimiModel: string;
   kimiBaseUrl: string;
-  kimiThinking: KimiThinking;
+  kimiReasoningEffort: KimiReasoningEffort;
   kimiTimeoutMs: number;
   xaiApiKey: string | undefined;
   xaiModel: string;
@@ -131,7 +132,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     moonshotApiKey: parsed.MOONSHOT_API_KEY,
     kimiModel: parsed.KIMI_MODEL,
     kimiBaseUrl: parsed.KIMI_BASE_URL,
-    kimiThinking: parsed.KIMI_THINKING,
+    kimiReasoningEffort: parsed.KIMI_REASONING_EFFORT,
     kimiTimeoutMs: parsed.KIMI_TIMEOUT_MS,
     xaiApiKey: parsed.XAI_API_KEY,
     xaiModel: parsed.XAI_MODEL,
@@ -141,4 +142,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tz: parsed.TZ,
     litestreamBucket: parsed.LITESTREAM_BUCKET,
   };
+}
+
+/** Settings that parse but cannot work, logged at start-up. A warning and not an error, because
+ * the app still shows receipts and lists when every LLM call would fail (ADR-0021). */
+export function configWarnings(config: Config): string[] {
+  const usesKimi = config.llmProvider === 'kimi' || config.llmProviderPropose === 'kimi';
+  if (usesKimi && config.kimiModel.startsWith('kimi-k2')) {
+    return [
+      `KIMI_MODEL=${config.kimiModel} is retired by Moonshot and every Kimi call will fail; ` +
+        'remove KIMI_MODEL from the environment to use the default, or set a K3 model',
+    ];
+  }
+  return [];
 }

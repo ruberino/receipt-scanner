@@ -1,6 +1,7 @@
 # ADR-0003: Receipt extraction with Kimi (Moonshot AI) through the OpenAI-compatible API in JSON mode
 
 - Status: Accepted
+- Superseded in part by [ADR-0021](0021-kimi-k3-reasoning-effort.md) (model, thinking, token budget)
 - Date: 2026-09-05
 
 ## Context

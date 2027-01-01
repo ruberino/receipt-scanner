@@ -63,7 +63,7 @@ Identical to the sibling `training-log` app, plus the pieces needed for images a
 | Frontend | React, Vite, React Router, TanStack Query, Tailwind CSS | React 19, Vite 7, Router 7, Query 5, Tailwind 4 | ADR-0002 |
 | Backend | Fastify with `@fastify/cookie`, `@fastify/static`, `@fastify/rate-limit`, `@fastify/multipart` | Fastify 5 | ADR-0002 |
 | Images | `sharp` for validation, EXIF rotation, resize and JPEG re-encode | 0.33+ | ADR-0005 |
-| LLM | Kimi K2.6 or Grok via the OpenAI SDK, JSON mode, provider selectable per purpose (extraction/matching, and separately the list proposal) | openai 5.x | ADR-0003, ADR-0015, ADR-0016, ADR-0017 |
+| LLM | Kimi K3 or Grok via the OpenAI SDK, JSON mode, provider selectable per purpose (extraction/matching, and separately the list proposal) | openai 5.x | ADR-0003, ADR-0015, ADR-0016, ADR-0017, ADR-0021 |
 | Validation | zod, schemas shared between client and server | 4.x | ADR-0013 |
 | Database | SQLite via `better-sqlite3`, Drizzle ORM, `drizzle-kit` migrations | Drizzle 0.4x | ADR-0010 |
 | Backup | Litestream replication to S3-compatible storage | 0.3.x | ADR-0011 |
@@ -396,16 +396,16 @@ Definitions:
 - On startup, `requeueUnfinished()` enqueues every receipt with status `pending` or `processing`, so a crash mid-job is retried after restart; `uploaded` receipts wait for the user.
 - `POST /api/receipts/:id/scan` sets `pending` and enqueues; allowed when `uploaded` or `failed`, else `409`.
 
-### 7.3 Extraction call (ADR-0003, ADR-0015, ADR-0017)
+### 7.3 Extraction call (ADR-0003, ADR-0015, ADR-0017, ADR-0021)
 
 Request to the extraction provider (`LLM_PROVIDER`); matching (7.5) uses the same provider, since it runs in the same pipeline on the same receipt:
 
-- `model`: the extraction provider's model (`config.kimiModel`, default `kimi-k2.6`, or `config.xaiModel`, default `grok-4.6`).
+- `model`: the extraction provider's model (`config.kimiModel`, default `kimi-k3.1-pro`, or `config.xaiModel`, default `grok-4.6`).
 - `messages`: one `system` message with the prompt from `extractReceipt.prompt.ts`; one `user` message with one `{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,...' } }` content part per image segment (one for a receipt at most 2000 px tall, several for a taller one, T28), in order, followed by a short text instruction.
 - `response_format: { type: 'json_object' }`.
-- `max_tokens: 6000`.
-- `thinking: { type: config.kimiThinking }`, default `disabled`, sent only when the provider is Kimi (Moonshot-specific, passed through the SDK as an extra body field); never sent for Grok.
-- No `temperature`; Kimi K2.6 uses a fixed temperature per thinking mode and rejects other values.
+- `max_tokens: 6000`, plus 14,000 reasoning headroom for Kimi only, because K3's thinking tokens count against it (ADR-0021). The same headroom is added to the matching and proposal budgets below.
+- `reasoning_effort: config.kimiReasoningEffort`, default `low`, sent only when the provider is Kimi; never sent for Grok. K3 models always think and do not support the `thinking` field.
+- No `temperature`; the model's fixed default is used.
 - Timeout `config.kimiTimeoutMs` (default 120 000) for whichever provider is active; retries `config.llmMaxRetries` (default 0, explicit rather than the OpenAI SDK's own default of 2, ADR-0015).
 
 Assumption to verify before any code depends on it: that `response_format: { type: 'json_object' }` is accepted on the same request as an `image_url` part.
@@ -520,7 +520,7 @@ Request to the proposal provider (`LLM_PROVIDER_PROPOSE`, default `LLM_PROVIDER`
 - `messages`: one `system` message with the prompt from `proposeList.prompt.ts`; one `user` message with the serialised context from `buildProposalContext` (`src/server/domain/proposalContext.ts`) as JSON text.
 - `response_format: { type: 'json_object' }`.
 - `max_tokens: 4000`.
-- Same timeout and retry configuration as extraction and matching; `thinking` sent only for Kimi, as elsewhere.
+- Same timeout and retry configuration as extraction and matching; `reasoning_effort` and the headroom sent only for Kimi, as elsewhere.
 
 The context (`buildProposalContext({ histories, list, dismissedProductIds, previousProposals, today })`):
 
@@ -749,9 +749,9 @@ Bottom navigation: Handleliste (`/`), Skann (`/scan`), Kvitteringer (`/receipts`
 | `LLM_PROVIDER_PROPOSE` | no | `LLM_PROVIDER` | `kimi` or `grok`; provider for the AI list proposal only (ADR-0017). |
 | `LLM_MAX_RETRIES` | no | `0` | Retries for a failed call, whichever provider is active; explicit rather than the OpenAI SDK's default of 2, which could block the queue for several times the timeout on one bad call. |
 | `MOONSHOT_API_KEY` | if `kimi` is selected by `LLM_PROVIDER` or `LLM_PROVIDER_PROPOSE` | — | Kimi API key. |
-| `KIMI_MODEL` | no | `kimi-k2.6` | Must support image input and JSON mode. |
+| `KIMI_MODEL` | no | `kimi-k3.1-pro` | Must support image input and JSON mode. A `kimi-k2*` value is retired and logs a `warn` at start-up (ADR-0021). |
 | `KIMI_BASE_URL` | no | `https://api.moonshot.ai/v1` | |
-| `KIMI_THINKING` | no | `disabled` | `enabled` or `disabled`; sent only when the request's provider is Kimi. |
+| `KIMI_REASONING_EFFORT` | no | `low` | `low`, `medium`, `high`, `xhigh` or `max` (`kimi-k3.1-pro` takes `low`, `high`, `max`); sent only when the request's provider is Kimi. |
 | `KIMI_TIMEOUT_MS` | no | `120000` | Request timeout for whichever provider is active. |
 | `XAI_API_KEY` | if `grok` is selected by `LLM_PROVIDER` or `LLM_PROVIDER_PROPOSE` | — | Grok (xAI) API key. |
 | `XAI_MODEL` | no | `grok-4.6` | Must support image input and `response_format: json_object` (ADR-0015). |
@@ -823,7 +823,7 @@ Docker, `start.sh`, `litestream.yml` and `render.yaml` follow ADR-0011 with the 
 
 - Upload to `202` under 3 seconds on mobile data for a 2000 px JPEG.
 - Extraction end to end typically 10–40 seconds; the UI must stay responsive and explain what is happening.
-- Cost per receipt with `kimi-k2.6` at published prices (0.95 USD per million input tokens, 4.00 USD per million output tokens) is roughly 0.1–0.2 NOK; one household year is well under 20 NOK.
+- Cost per receipt is a few US cents or less on the models measured (ADR-0021); the price of `kimi-k3.1-pro` was not readable when it became the default.
 - Database growth about 20–30 MB per year including images; Litestream handles this comfortably.
 - Suggestions compute in under 200 ms for 500 products and 5 000 lines.
 

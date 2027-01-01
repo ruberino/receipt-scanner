@@ -8,7 +8,7 @@ To change a decision, write a new ADR that supersedes the old one and link both 
 | --- | --- | --- |
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-single-package-react-fastify-typescript.md) | Single TypeScript package with React + Vite frontend and Fastify backend | Accepted |
-| [0003](0003-receipt-extraction-with-kimi-json-mode.md) | Receipt extraction with Kimi (Moonshot AI) through the OpenAI-compatible API in JSON mode | Accepted |
+| [0003](0003-receipt-extraction-with-kimi-json-mode.md) | Receipt extraction with Kimi (Moonshot AI) through the OpenAI-compatible API in JSON mode | Superseded in part by ADR-0021 |
 | [0004](0004-deterministic-aliases-then-llm-matching.md) | Deterministic alias matching first, LLM matching only for unknown lines, user corrections teach aliases | Accepted |
 | [0005](0005-receipt-images-as-blobs-in-sqlite.md) | Store normalised receipt images as BLOBs in SQLite | Accepted |
 | [0006](0006-in-process-job-runner-with-persisted-status.md) | In-process job runner with persisted receipt status | Accepted |
@@ -20,12 +20,13 @@ To change a decision, write a new ADR that supersedes the old one and link both 
 | [0012](0012-structured-logging-and-error-format.md) | Structured logging with pino and one error format | Accepted |
 | [0013](0013-zod-schemas-shared-between-client-and-server.md) | zod schemas shared between client and server | Accepted |
 | [0014](0014-testing-strategy-with-llm-fake-and-eval-set.md) | Testing strategy: fake LLM client in tests, real-receipt eval set for prompts | Accepted |
-| [0015](0015-selectable-openai-compatible-llm-provider.md) | Selectable OpenAI-compatible LLM provider (Kimi or Grok) | Superseded in part by ADR-0017 |
+| [0015](0015-selectable-openai-compatible-llm-provider.md) | Selectable OpenAI-compatible LLM provider (Kimi or Grok) | Superseded in part by ADR-0017 and ADR-0021 |
 | [0016](0016-llm-shopping-list-proposal.md) | An LLM proposal beside the rule engine, user-triggered and reviewed | Superseded in part by ADR-0017 |
 | [0017](0017-llm-provider-per-purpose.md) | One LLM provider per purpose | Accepted |
 | [0018](0018-shopping-trip-outcome.md) | A receipt belongs to a list; the outcome is computed, not stored | Accepted |
 | [0019](0019-product-groups-fold-variants.md) | A parent product folds its variants | Accepted |
 | [0020](0020-subtractive-design-tokens.md) | Subtractive design with one set of tokens | Accepted |
+| [0021](0021-kimi-k3-reasoning-effort.md) | Kimi K3 with a reasoning effort, replacing the retired K2 series | Accepted |
 
 ## Template
 

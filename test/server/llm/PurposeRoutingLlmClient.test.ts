@@ -9,7 +9,7 @@ import { PurposeRoutingLlmClient } from '../../../src/server/llm/PurposeRoutingL
 const result: JsonCompletionResult = {
   text: '{}',
   finishReason: 'stop',
-  model: 'kimi-k2.6',
+  model: 'kimi-k3.1-pro',
   usage: { promptTokens: 1, completionTokens: 1 },
   durationMs: 10,
 };
