@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ShoppingListItem } from '../../shared/schemas.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
+import { useShownError } from '../lib/useShownError.ts';
 import { useUpdateShoppingListItem } from '../api/queries.ts';
 import { useToast } from './Toast.tsx';
 
@@ -25,6 +26,7 @@ export default function ShoppingListItemRow({
   const [name, setName] = useState(item.name);
   const [quantityText, setQuantityText] = useState(item.quantityText ?? '');
   const [nameError, setNameError] = useState<string | null>(null);
+  useShownError(nameError);
   const updateItem = useUpdateShoppingListItem();
   const { showToast } = useToast();
 
@@ -123,6 +125,7 @@ export default function ShoppingListItemRow({
           type="checkbox"
           checked={item.checked}
           onChange={onToggle}
+          data-usage="toggle-item"
           aria-label={`Merk ${item.name} som kjøpt`}
           className="h-6 w-6 flex-shrink-0"
         />
@@ -138,6 +141,7 @@ export default function ShoppingListItemRow({
       <button
         type="button"
         onClick={openEdit}
+        data-usage="edit-item"
         aria-label={`Rediger ${item.name}`}
         className="flex h-11 w-11 flex-shrink-0 items-center justify-center text-ink-muted"
       >
@@ -146,6 +150,7 @@ export default function ShoppingListItemRow({
       <button
         type="button"
         onClick={onRemove}
+        data-usage="remove-item"
         aria-label={`Fjern ${item.name}`}
         className="flex h-11 w-11 flex-shrink-0 items-center justify-center text-ink-muted"
       >

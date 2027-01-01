@@ -103,6 +103,7 @@ export default function ProposalPanel({ listId }: { listId: number }) {
           <button
             type="button"
             onClick={() => resolve([...selectedIndexes])}
+            data-usage="add-proposed"
 
             disabled={acceptProposal.isPending}
             className="btn btn-primary flex-1"
@@ -126,6 +127,7 @@ export default function ProposalPanel({ listId }: { listId: number }) {
     <button
       type="button"
       onClick={handlePropose}
+      data-usage="ai-proposal"
       disabled={createProposal.isPending}
       className="btn btn-secondary"
     >

@@ -7,6 +7,8 @@ import { apiErrorMessage } from '../lib/errorMessage.ts';
 import { formatTimeInOslo } from '../lib/format.ts';
 import { findExactProduct, searchResults } from '../lib/productSearch.ts';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
+import { logUsage } from '../lib/usage.ts';
+import { useSearchMiss } from '../lib/useSearchMiss.ts';
 import {
   useCompleteShoppingList,
   useCreateShoppingList,
@@ -83,6 +85,7 @@ function SuggestionsPreview() {
         <button
           type="button"
           onClick={handleCreate}
+          data-usage="create-list"
           disabled={createList.isPending}
           className="btn btn-primary"
         >
@@ -92,6 +95,7 @@ function SuggestionsPreview() {
           <button
             type="button"
             onClick={handleReopen}
+            data-usage="reopen-list"
             disabled={reopen.isPending}
             className="btn btn-secondary"
           >
@@ -123,12 +127,14 @@ function AddItemField({ listId }: { listId: number }) {
   const { data: results } = useProductSearch(debouncedQuery, isOpen);
   const createItem = useCreateShoppingListItem(listId);
   const { showToast } = useToast();
+  const recordMiss = useSearchMiss(query, debouncedQuery, results);
 
   function addItem(name: string, productId?: number) {
     const trimmed = name.trim();
     if (trimmed === '') {
       return;
     }
+    recordMiss();
     setQuery('');
     setIsOpen(false);
     createItem.mutate(
@@ -144,6 +150,10 @@ function AddItemField({ listId }: { listId: number }) {
     }
     if (event.key === 'Enter') {
       event.preventDefault();
+      // The click listener never sees an item added with Enter.
+      if (query.trim() !== '') {
+        logUsage('action', 'add-item');
+      }
       const exactMatch = findExactProduct(results ?? [], query);
       if (exactMatch) {
         addItem(exactMatch.name, exactMatch.id);
@@ -184,6 +194,7 @@ function AddItemField({ listId }: { listId: number }) {
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => addItem(product.name, product.id)}
+                data-usage="add-item"
                 className="option"
               >
                 {product.name}
@@ -197,6 +208,7 @@ function AddItemField({ listId }: { listId: number }) {
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => addItem(trimmedQuery)}
+                data-usage="add-item"
                 className="option font-semibold text-accent"
               >
                 Legg til «{trimmedQuery}»
@@ -427,6 +439,7 @@ function OpenListView({ list }: { list: ShoppingList }) {
         <button
           type="button"
           onClick={handleRefresh}
+          data-usage="refresh-suggestions"
           disabled={refresh.isPending}
           className="btn btn-secondary"
         >
@@ -435,6 +448,7 @@ function OpenListView({ list }: { list: ShoppingList }) {
         <button
           type="button"
           onClick={handleComplete}
+          data-usage="finish-trip"
           disabled={completeList.isPending}
           className="btn btn-primary"
         >
@@ -443,6 +457,7 @@ function OpenListView({ list }: { list: ShoppingList }) {
         <button
           type="button"
           onClick={handleDeleteList}
+          data-usage="delete-list"
           disabled={deleteList.isPending}
           className="btn btn-danger"
         >

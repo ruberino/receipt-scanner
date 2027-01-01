@@ -379,6 +379,13 @@ Definitions:
 - `PRODUCT_CATEGORIES` is the fixed list: `Frukt og grønt`, `Meieri`, `Kjøtt og fisk`, `Brød og bakevarer`, `Tørrvarer`, `Frossen`, `Drikke`, `Snacks`, `Husholdning`, `Hygiene`, `Annet`.
 - Migrations run with `foreign_keys` off and `PRAGMA foreign_key_check` after, because drizzle's SQLite table recreates would otherwise cascade-delete child rows.
 
+### Usage log (T59, ADR-0023)
+
+`usage_events` stands alone, with no relation to the domain tables: `id`, `kind` (`feedback`, `search_miss`, `client_error`, `slow`, `api_error`, `action`, `server_error`), `page`, `detail`, `duration_ms` (only `slow`), `created_at`.
+`page` is a route pattern; for `server_error` it is the API route, or `unknown` when none matched.
+`detail` is at most 500 characters, feedback 1000.
+Rows older than 180 days are deleted at startup, except `feedback`.
+
 ## 7. Extraction pipeline
 
 ### 7.1 Upload
@@ -726,6 +733,15 @@ type ShoppingListProposal = {
 | `GET /api/shopping-lists/:id/prices` | — | `200 PriceCheck` | What the unchecked items cost per store: `{ itemCount, comparableCount, incomplete, stores: { store, comparableOre, totalOre, itemCount }[], items: { itemId, name, quantity, match: { name, approximate, byWeight, prices: { Oda, Meny, Spar, Joker } } \| null }[] }`, amounts in øre, `stores` cheapest comparable sum first. May take up to 45 s. `404` when `PRICE_API_URL` is unset or the list is missing; `502` when the price service cannot be used. T55, ADR-0022. |
 | `GET /api/stats/summary?months=6` | — | `200 { months: { month, totalOre, receipts }[], topProducts: Product[], aiProposals: { proposals, proposedItems, acceptedItems, boughtItems }, trips: { completedLists, listsWithReceipt, plannedItems, boughtItems, unplannedItems } }` | `months` is the `months` most recent calendar months ending with today, oldest first, every month present even at zero; a `done` receipt with no `purchasedAt` is excluded from every month. `topProducts` is the all-time top 10 by `timesBought` (not scoped to `months`, same fields as `GET /api/products`), suppressed included. `aiProposals` is all-time counts over `shopping_list_proposals`, the acceptance-rate inputs (ADR-0016); `boughtItems` is the subset of accepted items whose list item is `bought` in its list's trip (T39). `trips` is over every `done` list, all-time: `listsWithReceipt` of `completedLists` has at least one linked receipt, `plannedItems`/`boughtItems`/`unplannedItems` sum each trip's counts (T39). Phase 2 (T23); `aiProposals` T37; `boughtItems`, `trips` T39. |
 
+### Usage events (T59, ADR-0023)
+
+Both need the cookie.
+
+- `POST /api/usage-events` takes `{ events: { kind, page, detail, durationMs? }[] }`, 1 to 50 of them, and answers `204`. `server_error` is not accepted, an `action` detail must be one of `ACTION_SLUGS` (`src/shared/usage.ts`), and ids and query strings are removed from `page`. One invalid event rejects the batch. `created_at` is the server's clock.
+- `GET /api/usage-events/summary?days=30` (1 to 365) answers `{ days, feedback: { text, page, createdAt }[], searchMisses, clientErrors, apiErrors, serverErrors: { page, detail, count, lastAt }[], slow: { page, detail, count, lastAt, maxMs, medianMs }[], actions: { action, count }[] }`. Feedback is newest first, groups are most frequent first, and `actions` includes those with count 0.
+
+The error handler also stores a `server_error` for every 5xx, with method, route pattern and error name and message. A failed write is logged and changes nothing in the response.
+
 ## 10. Frontend
 
 ### Routes
@@ -768,6 +784,15 @@ Bottom navigation: Handleliste (`/`), Skann (`/scan`), Kvitteringer (`/receipts`
 - A `401` clears the query cache and navigates to `/login`.
 - Layout is mobile-first at 360 px, tap targets at least 44 px, safe-area padding for the bottom bar.
 - Every size and colour comes from the tokens in `src/client/styles.css`, and the `subtractive-design` skill in `.claude/skills/` is normative for how a screen looks; this section decides what it contains (ADR-0020).
+
+### Usage log and feedback (T59, ADR-0023)
+
+- `src/client/lib/usage.ts` is started by `main.tsx` only and records only while the logged-in shell is on screen, never on `/login`. It queues at most 100 events in memory and sends them every 10 s, and on `pagehide` or a hidden page, with `keepalive`. It never retries, shows nothing and does not log its own requests.
+- `search_miss`: `Legg til vare`, the search on `/products` and `ProductPicker`, for a text of 2 or more characters without hits, once it has stood for 1.5 s or is added before that.
+- `client_error`: window errors, unhandled rejections, failed loads and error messages shown to the user. The date and total checks and the failed reading on the receipt page are not recorded.
+- `api_error` (network failure or 5xx) and `slow` (over 1 000 ms, except proposals, price check and rematch) come from `fetchJson`, so image uploads are in neither.
+- `action`: one delegated click listener records the `data-usage` slug; `Enter` in `Legg til vare` counts as `add-item`.
+- `Dette irriterte meg` sits below the content of every logged-in page. Its dialog is anchored to the top of the screen so the keyboard does not cover it; `Send` answers `Takk, notert`, and on failure the text stays with a message.
 
 ## 11. Cross-cutting rules
 
@@ -833,6 +858,7 @@ The price check (ADR-0022) sends the names and receipt texts of unchecked list i
 Receipts can contain store location, loyalty card ids and the last digits of a payment card.
 This is accepted for a personal household tool; do not scan documents with full card numbers or national ids.
 The database, including images, is replicated to the household S3 bucket only.
+The usage log (ADR-0023) stays in that database: search texts, error messages and feedback go to no third party.
 
 ## 12. Testing strategy (ADR-0014)
 

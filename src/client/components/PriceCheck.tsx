@@ -188,7 +188,13 @@ export default function PriceCheck({
         <p className="meta">Listen er endret siden prisene ble hentet.</p>
       )}
       {result !== null && <Result result={result.prices} />}
-      <button type="button" onClick={handleCheck} disabled={pending} className="btn btn-secondary">
+      <button
+        type="button"
+        onClick={handleCheck}
+        data-usage="price-check"
+        disabled={pending}
+        className="btn btn-secondary"
+      >
         {pending ? <FetchingLabel /> : 'Sjekk pris'}
       </button>
     </>

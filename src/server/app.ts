@@ -5,12 +5,13 @@ import { fileURLToPath } from 'node:url';
 import type Database from 'better-sqlite3';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import { configWarnings, type Config } from './config.ts';
 import type { AppDatabase } from './db/client.ts';
 import { openDatabase } from './db/client.ts';
 import { runMigrations } from './db/migrate.ts';
+import { pruneUsageEvents, recordServerError } from './domain/usage.ts';
 import {
   AppError,
   NotFoundError,
@@ -30,6 +31,7 @@ import receiptsRoutes from './routes/receipts.ts';
 import shoppingListsRoutes from './routes/shoppingLists.ts';
 import statsRoutes from './routes/stats.ts';
 import suggestionsRoutes from './routes/suggestions.ts';
+import usageEventsRoutes from './routes/usageEvents.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -93,6 +95,21 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     return payload;
   });
 
+  const now = options.now ?? (() => new Date());
+
+  function storeServerError(error: unknown, request: FastifyRequest): void {
+    try {
+      recordServerError(
+        app.db,
+        error,
+        { method: request.method, route: request.routeOptions.url },
+        now(),
+      );
+    } catch (writeError) {
+      request.log.warn({ err: writeError }, 'Could not store the server error');
+    }
+  }
+
   app.setErrorHandler((error, request, reply) => {
     const requestId = request.id;
 
@@ -105,6 +122,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     if (error instanceof AppError) {
       if (error.statusCode >= 500) {
         request.log.error({ err: error, requestId }, error.message);
+        storeServerError(error, request);
       }
       reply.status(error.statusCode).send(toErrorResponse(error, requestId));
       return;
@@ -119,6 +137,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     }
 
     request.log.error({ err: error, requestId }, 'Unhandled error');
+    storeServerError(error, request);
     reply.status(500).send(toErrorResponse(error, requestId));
   });
 
@@ -153,6 +172,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
   const { sqlite, db } = opened;
   runMigrations(opened);
+  pruneUsageEvents(db, now());
   app.decorate('db', db);
   app.decorate('sqlite', sqlite);
   app.addHook('onClose', async () => {
@@ -191,6 +211,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     now: options.now ?? (() => new Date()),
   });
   app.register(statsRoutes, { now: options.now ?? (() => new Date()) });
+  app.register(usageEventsRoutes, { now });
 
   return app;
 }

@@ -111,6 +111,7 @@ function UploadedView({ receipt }: { receipt: ReceiptDetail }) {
       <button
         type="button"
         onClick={handleScan}
+        data-usage="scan"
         disabled={scan.isPending}
         className="btn btn-primary"
       >
@@ -357,6 +358,7 @@ function ReceiptHeader({ receipt }: { receipt: ReceiptDetail }) {
             <button
               type="button"
               onClick={() => setIsEditing(true)}
+              data-usage="edit-receipt"
               aria-label="Rediger butikk, dato og total"
               className="btn btn-quiet px-0"
             >
@@ -461,6 +463,7 @@ function RereadButton({ receiptId }: { receiptId: number }) {
     <button
       type="button"
       onClick={handleReread}
+      data-usage="reread-receipt"
       disabled={scan.isPending}
       className="btn btn-secondary"
     >
@@ -500,6 +503,7 @@ function ReceiptActions({ receipt }: { receipt: ReceiptDetail }) {
         <button
           type="button"
           onClick={handleRematch}
+          data-usage="rematch-receipt"
           disabled={rematch.isPending}
           className="btn btn-secondary"
         >
@@ -509,6 +513,7 @@ function ReceiptActions({ receipt }: { receipt: ReceiptDetail }) {
       <button
         type="button"
         onClick={handleFinish}
+        data-usage="finish-review"
         disabled={updateReceipt.isPending}
         className="btn btn-primary"
       >

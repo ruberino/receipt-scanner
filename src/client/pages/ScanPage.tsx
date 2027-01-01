@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiRequestError } from '../api/client.ts';
+import { apiErrorMessage } from '../lib/errorMessage.ts';
 import { useReceipts, useScanReceipt, useUploadReceipt } from '../api/queries.ts';
 import { useToast } from '../components/Toast.tsx';
 import { downscaleImage } from '../lib/downscaleImage.ts';
@@ -108,7 +109,7 @@ export default function ScanPage() {
       } else {
         updateEntryState(next.id, {
           kind: 'failed',
-          message: caught instanceof ApiRequestError ? caught.message : 'Noe gikk galt',
+          message: apiErrorMessage(caught),
         });
       }
     } finally {
@@ -239,7 +240,7 @@ export default function ScanPage() {
       try {
         await scan.mutateAsync(id);
       } catch (caught) {
-        showToast(caught instanceof ApiRequestError ? caught.message : 'Noe gikk galt');
+        showToast(apiErrorMessage(caught));
       }
     }
 
@@ -288,6 +289,7 @@ export default function ScanPage() {
         <button
           type="button"
           onClick={() => cameraInputRef.current?.click()}
+          data-usage="take-photo"
           className="btn btn-primary"
         >
           Ta bilde
@@ -295,6 +297,7 @@ export default function ScanPage() {
         <button
           type="button"
           onClick={() => libraryInputRef.current?.click()}
+          data-usage="choose-image"
           className="btn btn-secondary"
         >
           Velg fra bilder
@@ -325,6 +328,7 @@ export default function ScanPage() {
         <button
           type="button"
           onClick={() => void handleScanAll()}
+          data-usage="scan"
           disabled={scan.isPending || isQueueBusy}
           className="btn btn-primary"
         >
