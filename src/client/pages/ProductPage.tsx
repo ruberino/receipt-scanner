@@ -18,6 +18,7 @@ import {
   useUpdateProduct,
 } from '../api/queries.ts';
 import { useToast } from '../components/Toast.tsx';
+import { loadErrorText } from '../api/client.ts';
 
 const DEBOUNCE_MS = 200;
 
@@ -340,14 +341,14 @@ function AliasRow({ alias }: { alias: ProductDetail['aliases'][number] }) {
 export default function ProductPage() {
   const params = useParams<{ id: string }>();
   const id = Number(params.id);
-  const { data, isPending, isError } = useProductDetail(id);
+  const { data, isPending, error } = useProductDetail(id);
 
   if (isPending) {
     return <p className="page text-ink-muted">Laster …</p>;
   }
 
-  if (isError || !data) {
-    return <p className="page">Fant ikke varen.</p>;
+  if (!data) {
+    return <p className="page">{loadErrorText(error, 'Fant ikke varen.')}</p>;
   }
 
   // Keyed on the product's id so navigating between products (e.g. after a merge) remounts this

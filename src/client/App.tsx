@@ -1,7 +1,8 @@
 import { useEffect, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useNavigate } from 'react-router';
-import { setOnUnauthorized } from './api/client.ts';
+import { isUnreachable, setOnUnauthorized } from './api/client.ts';
+import { hasSession, setSession } from './lib/offlineStore.ts';
 import { useMe } from './api/queries.ts';
 import AppShell from './components/AppShell.tsx';
 import { ToastProvider } from './components/Toast.tsx';
@@ -20,6 +21,9 @@ function UnauthorizedBridge(): null {
 
   useEffect(() => {
     setOnUnauthorized(() => {
+      // The stored list and the unsent check-offs wait for the next login; only the right to
+      // open them without asking the server goes.
+      setSession(false);
       queryClient.clear();
       navigate('/login');
     });
@@ -30,17 +34,21 @@ function UnauthorizedBridge(): null {
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { data, isPending, isError } = useMe();
+  const { data, isPending, isError, error } = useMe();
+  // Logged in on an earlier visit: show the app at once, also where the server cannot answer
+  // (ADR-0027). A 401 from any request still leads to the login page.
+  const remembered = hasSession();
 
   if (isPending) {
-    return <p>Laster …</p>;
+    return remembered ? children : <p>Laster …</p>;
   }
 
-  if (isError || !data?.authenticated) {
-    return <Navigate to="/login" replace />;
+  // A failed check after a good one changes nothing; a 401 is handled by `UnauthorizedBridge`.
+  if (isError && !data) {
+    return remembered && isUnreachable(error) ? children : <Navigate to="/login" replace />;
   }
 
-  return children;
+  return data.authenticated ? children : <Navigate to="/login" replace />;
 }
 
 export default function App() {

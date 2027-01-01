@@ -8,6 +8,7 @@ import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { useSearchMiss } from '../lib/useSearchMiss.ts';
 import { useCreateProductGroup, useGroupCandidates, useProducts } from '../api/queries.ts';
 import { useToast } from '../components/Toast.tsx';
+import { loadErrorText } from '../api/client.ts';
 
 const DEBOUNCE_MS = 200;
 const PAGE_SIZE = 100;
@@ -201,7 +202,7 @@ export default function ProductsPage() {
   // Unfiltered, for the candidates block and for naming a variant's parent when the parent itself
   // is filtered out of `data` by the search text (T40, ADR-0019).
   const { data: allProducts } = useProducts();
-  const { data, isPending, isError } = useProducts({ q: debouncedQuery, includeSuppressed });
+  const { data, isPending, isError, error } = useProducts({ q: debouncedQuery, includeSuppressed });
   useSearchMiss(query, debouncedQuery, data);
   const idsInResult = new Set((data ?? []).map((product) => product.id));
   const namesById = new Map((allProducts ?? []).map((product) => [product.id, product.name]));
@@ -267,11 +268,9 @@ export default function ProductsPage() {
       </div>
 
       {isPending && <p className="text-ink-muted">Laster …</p>}
-      {isError && <p>Noe gikk galt</p>}
-      {!isPending && !isError && data.length === 0 && (
-        <p className="text-ink-muted">Ingen varer funnet.</p>
-      )}
-      {!isPending && !isError && data.length > 0 && (
+      {isError && data === undefined && <p>{loadErrorText(error, 'Noe gikk galt')}</p>}
+      {data?.length === 0 && <p className="text-ink-muted">Ingen varer funnet.</p>}
+      {data !== undefined && data.length > 0 && (
         <ul className="flex flex-col">
           {topLevel.slice(0, visibleCount).map((product) => {
             const variants = variantsByParent.get(product.id) ?? [];
@@ -303,7 +302,7 @@ export default function ProductsPage() {
           })}
         </ul>
       )}
-      {!isPending && !isError && topLevel.length > visibleCount && (
+      {topLevel.length > visibleCount && (
         <button
           type="button"
           onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}

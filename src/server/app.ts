@@ -165,7 +165,16 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
 
   if (config.nodeEnv === 'production') {
-    app.register(fastifyStatic, { root: clientDir });
+    // Without revalidating these two, a phone could keep starting the previous deploy
+    // (ADR-0027). The hashed assets they point at may be cached for as long as one likes.
+    app.register(fastifyStatic, {
+      root: clientDir,
+      cacheControl: false,
+      setHeaders: (reply, filePath) => {
+        const revalidate = ['index.html', 'sw.js'].includes(path.basename(filePath));
+        reply.header('cache-control', revalidate ? 'no-cache' : 'public, max-age=0');
+      },
+    });
   }
 
   const opened = openDatabase(options.databasePath ?? config.databasePath, {

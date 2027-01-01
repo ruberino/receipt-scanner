@@ -43,6 +43,9 @@ export const CLIENT_USAGE_KINDS = [
 export type ClientUsageKind = (typeof CLIENT_USAGE_KINDS)[number];
 export type UsageKind = ClientUsageKind | 'server_error';
 
+/** Shown when a request gets no answer; being offline is not an error worth logging. */
+export const NETWORK_MESSAGE = 'Uten nett. Dette krever dekning.';
+
 export const USAGE_DETAIL_MAX = 500;
 export const FEEDBACK_MAX = 1000;
 export const USAGE_BATCH_MAX = 50;

@@ -8,4 +8,5 @@ afterEach(async () => {
   }
   const { cleanup } = await import('@testing-library/react');
   cleanup();
+  window.localStorage.clear();
 });

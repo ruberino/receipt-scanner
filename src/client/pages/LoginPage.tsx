@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { ApiRequestError } from '../api/client.ts';
+import { NETWORK_MESSAGE } from '../../shared/usage.ts';
+import { ApiRequestError, isUnreachable } from '../api/client.ts';
 import { useLogin } from '../api/queries.ts';
 
 export default function LoginPage() {
@@ -21,6 +22,8 @@ export default function LoginPage() {
           setError('Feil passord');
         } else if (mutationError instanceof ApiRequestError && mutationError.status === 429) {
           setError('Prøv igjen om litt');
+        } else if (isUnreachable(mutationError)) {
+          setError(NETWORK_MESSAGE);
         } else {
           setError('Noe gikk galt');
         }

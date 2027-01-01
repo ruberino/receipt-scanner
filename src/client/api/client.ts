@@ -1,5 +1,5 @@
-import { routePattern } from '../../shared/usage.ts';
-import { logUsage } from '../lib/usage.ts';
+import { NETWORK_MESSAGE, routePattern } from '../../shared/usage.ts';
+import { logNetworkFailure, logUsage, noteServerReached } from '../lib/usage.ts';
 
 export type ApiErrorBody = {
   code: string;
@@ -25,6 +25,25 @@ export class ApiRequestError extends Error {
 
 const FALLBACK_ERROR: ApiErrorBody = { code: 'INTERNAL', message: 'Noe gikk galt', requestId: '' };
 
+const NETWORK_ERROR: ApiErrorBody = { code: 'NETWORK', message: NETWORK_MESSAGE, requestId: '' };
+
+/** For the requests a person stands waiting for in a store with poor coverage. */
+export const REQUEST_TIMEOUT_MS = 8000;
+
+/** No coverage, a request that hung, or a gateway with no app behind it. A `SyntaxError` is a
+ * page that is not ours answering, such as a wifi login page. */
+export function isUnreachable(error: unknown): boolean {
+  return (
+    error instanceof SyntaxError ||
+    (error instanceof ApiRequestError && [0, 502, 503, 504].includes(error.status))
+  );
+}
+
+/** The text for a page that could not load its data. */
+export function loadErrorText(error: unknown, fallback: string): string {
+  return isUnreachable(error) ? 'Uten nett. Denne siden krever dekning.' : fallback;
+}
+
 let onUnauthorized: (() => void) | null = null;
 
 export function setOnUnauthorized(handler: (() => void) | null): void {
@@ -44,12 +63,11 @@ async function loggedFetch(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, init);
-  } catch (error) {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) {
-      logUsage('api_error', `${call} network`);
-    }
-    throw error;
+  } catch {
+    logNetworkFailure(`${call} network`);
+    throw new ApiRequestError(0, NETWORK_ERROR);
   }
+  noteServerReached();
   if (response.status >= 500) {
     logUsage('api_error', `${call} ${response.status}`);
   }
@@ -69,7 +87,11 @@ async function parseErrorBody(response: Response): Promise<ApiErrorBody> {
   }
 }
 
-export async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function fetchJson<T>(
+  path: string,
+  init: RequestInit = {},
+  { timeoutMs }: { timeoutMs?: number } = {},
+): Promise<T> {
   // Fastify rejects a request that declares Content-Type: application/json but sends no body
   // (e.g. a DELETE with no payload), so only set it when there actually is a body to parse.
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
@@ -77,21 +99,34 @@ export async function fetchJson<T>(path: string, init: RequestInit = {}): Promis
     headers['Content-Type'] = 'application/json';
   }
 
-  const response = await loggedFetch(path, { ...init, credentials: 'same-origin', headers });
+  // Covers the body too: on poor coverage the headers may arrive and the rest never.
+  const controller = timeoutMs === undefined ? null : new AbortController();
+  const timer = controller === null ? undefined : setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!response.ok) {
-    const errorBody = await parseErrorBody(response);
-    if (response.status === 401 && path !== LOGIN_PATH) {
-      onUnauthorized?.();
+  try {
+    const response = await loggedFetch(path, {
+      ...init,
+      credentials: 'same-origin',
+      headers,
+      ...(controller === null ? {} : { signal: controller.signal }),
+    });
+
+    if (!response.ok) {
+      const errorBody = await parseErrorBody(response);
+      if (response.status === 401 && path !== LOGIN_PATH) {
+        onUnauthorized?.();
+      }
+      throw new ApiRequestError(response.status, errorBody);
     }
-    throw new ApiRequestError(response.status, errorBody);
-  }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
+    if (response.status === 204) {
+      return undefined as T;
+    }
 
-  return (await response.json()) as T;
+    return (await response.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Multipart upload with progress via XMLHttpRequest; fetch has no upload-progress event. */
@@ -130,7 +165,7 @@ export function uploadFile(
     };
 
     xhr.onerror = () => {
-      reject(new ApiRequestError(0, FALLBACK_ERROR));
+      reject(new ApiRequestError(0, NETWORK_ERROR));
     };
 
     const formData = new FormData();

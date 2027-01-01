@@ -1,5 +1,6 @@
 import {
   FEEDBACK_MAX,
+  NETWORK_MESSAGE,
   USAGE_BATCH_MAX,
   USAGE_DURATION_MAX_MS,
   detailLimit,
@@ -16,6 +17,7 @@ const QUEUE_MAX = 100;
 let started = false;
 let sessionActive = false;
 let queue: UsageEventInput[] = [];
+let offline = false;
 
 /** Never through `fetchJson`: the log must not log its own requests. */
 function post(events: UsageEventInput[]): Promise<Response> {
@@ -29,6 +31,10 @@ function post(events: UsageEventInput[]): Promise<Response> {
 }
 
 function flush(): void {
+  // Sending now would only lose them.
+  if (offline) {
+    return;
+  }
   const events = queue;
   queue = [];
   for (let index = 0; index < events.length; index += USAGE_BATCH_MAX) {
@@ -49,6 +55,9 @@ export function logUsage(
   if (!started || !sessionActive || pathname === '/login' || detail === '') {
     return;
   }
+  if (kind === 'client_error' && detail.includes(NETWORK_MESSAGE)) {
+    return;
+  }
   if (queue.length >= QUEUE_MAX) {
     return;
   }
@@ -60,6 +69,18 @@ export function logUsage(
       ? {}
       : { durationMs: Math.min(Math.round(durationMs), USAGE_DURATION_MAX_MS) }),
   });
+}
+
+/** One note for each period without network, not one for each failed request. */
+export function logNetworkFailure(call: string): void {
+  if (!offline) {
+    offline = true;
+    logUsage('api_error', call);
+  }
+}
+
+export function noteServerReached(): void {
+  offline = false;
 }
 
 /** Set while the logged-in shell is on screen; what is still queued at logout is dropped. */
@@ -120,16 +141,19 @@ export function startUsageLog(): () => void {
   document.addEventListener('click', onClick, true);
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pagehide', flush);
+  window.addEventListener('online', noteServerReached);
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);
 
   return () => {
     started = false;
     queue = [];
+    offline = false;
     clearInterval(interval);
     document.removeEventListener('click', onClick, true);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('pagehide', flush);
+    window.removeEventListener('online', noteServerReached);
     window.removeEventListener('error', onError);
     window.removeEventListener('unhandledrejection', onRejection);
   };

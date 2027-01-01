@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -180,14 +181,20 @@ function mockLatestList(summary: ShoppingListSummary | null) {
   } as unknown as ReturnType<typeof useLatestShoppingList>);
 }
 
-function renderPage() {
-  render(
+const queryClient = new QueryClient();
+
+const page = () => (
+  <QueryClientProvider client={queryClient}>
     <ToastProvider>
       <MemoryRouter>
         <ShoppingListPage />
       </MemoryRouter>
-    </ToastProvider>,
-  );
+    </ToastProvider>
+  </QueryClientProvider>
+);
+
+function renderPage() {
+  return render(page());
 }
 
 describe('ShoppingListPage', () => {
@@ -322,23 +329,11 @@ describe('ShoppingListPage', () => {
     it('moves from the preview to the list view once a list exists (T18 acceptance)', () => {
       mockNoList();
       mockSuggestions([suggestion()]);
-      const { rerender } = render(
-        <ToastProvider>
-          <MemoryRouter>
-            <ShoppingListPage />
-          </MemoryRouter>
-        </ToastProvider>,
-      );
+      const { rerender } = renderPage();
       expect(screen.getByRole('button', { name: 'Lag handleliste' })).toBeInTheDocument();
 
       mockList(list());
-      rerender(
-        <ToastProvider>
-          <MemoryRouter>
-            <ShoppingListPage />
-          </MemoryRouter>
-        </ToastProvider>,
-      );
+      rerender(page());
 
       expect(screen.queryByRole('button', { name: 'Lag handleliste' })).not.toBeInTheDocument();
       expect(screen.getByText('Lettmelk 1 l')).toBeInTheDocument();
@@ -554,7 +549,8 @@ describe('ShoppingListPage', () => {
     it('reverts and shows a toast when toggling fails', async () => {
       toggleMutate.mockImplementation((variables) => {
         const options = vi.mocked(useToggleShoppingListItem).mock.lastCall?.[0];
-        options?.onSettled(variables, new Error('nettverksfeil'));
+        expect(variables).toEqual({ id: 1, checked: true });
+        options?.onError(new Error('nettverksfeil'));
       });
       mockList(list({ items: [item({ id: 1, checked: false })] }));
       renderPage();
@@ -790,13 +786,7 @@ describe('ShoppingListPage', () => {
 
       it('unmounting the list view flushes a pending removal', () => {
         mockList(list({ items: [item({ id: 1, name: 'Kaffe' })] }));
-        const { rerender } = render(
-          <ToastProvider>
-            <MemoryRouter>
-              <ShoppingListPage />
-            </MemoryRouter>
-          </ToastProvider>,
-        );
+        const { rerender } = renderPage();
 
         act(() => {
           fireEvent.click(screen.getByLabelText('Fjern Kaffe'));
@@ -805,13 +795,7 @@ describe('ShoppingListPage', () => {
 
         mockNoList();
         mockSuggestions([]);
-        rerender(
-          <ToastProvider>
-            <MemoryRouter>
-              <ShoppingListPage />
-            </MemoryRouter>
-          </ToastProvider>,
-        );
+        rerender(page());
 
         expect(deleteItemMutate).toHaveBeenCalledWith(1, expect.anything());
       });
@@ -892,25 +876,13 @@ describe('ShoppingListPage', () => {
       });
       mockList(list());
       mockSuggestions([]);
-      const { rerender } = render(
-        <ToastProvider>
-          <MemoryRouter>
-            <ShoppingListPage />
-          </MemoryRouter>
-        </ToastProvider>,
-      );
+      const { rerender } = renderPage();
       const user = userEvent.setup();
       await user.click(screen.getByRole('button', { name: 'Ferdig handlet' }));
       expect(completeMutate).toHaveBeenCalledOnce();
 
       mockNoList();
-      rerender(
-        <ToastProvider>
-          <MemoryRouter>
-            <ShoppingListPage />
-          </MemoryRouter>
-        </ToastProvider>,
-      );
+      rerender(page());
 
       await waitFor(() => {
         expect(screen.getByRole('button', { name: 'Lag handleliste' })).toBeInTheDocument();

@@ -28,6 +28,7 @@ import {
 import ReceiptStatusBadge from '../components/ReceiptStatusBadge.tsx';
 import { useToast } from '../components/Toast.tsx';
 import DearerSection from '../components/DearerSection.tsx';
+import { loadErrorText } from '../api/client.ts';
 
 function warningCountLabel(count: number): string | null {
   if (count === 0) {
@@ -244,12 +245,15 @@ function StatsAndHistory() {
           <DearerSection
             changes={priceChanges.data}
             isPending={priceChanges.isPending}
-            isError={priceChanges.isError}
+            isError={priceChanges.isError && priceChanges.data === undefined}
+            error={priceChanges.error}
           />
 
           {stats.isPending && <p className="text-ink-muted">Laster …</p>}
-          {stats.isError && <p>Noe gikk galt</p>}
-          {stats.isSuccess && (
+          {stats.isError && stats.data === undefined && (
+            <p>{loadErrorText(stats.error, 'Noe gikk galt')}</p>
+          )}
+          {stats.data !== undefined && (
             <>
               <MonthlyBarsSection months={stats.data.months} />
               <TopProductsSection products={stats.data.topProducts} />
@@ -259,8 +263,10 @@ function StatsAndHistory() {
           )}
 
           {history.isPending && <p className="text-ink-muted">Laster …</p>}
-          {history.isError && <p>Noe gikk galt</p>}
-          {history.isSuccess && <ShoppingListHistorySection lists={history.data} />}
+          {history.isError && history.data === undefined && (
+            <p>{loadErrorText(history.error, 'Noe gikk galt')}</p>
+          )}
+          {history.data !== undefined && <ShoppingListHistorySection lists={history.data} />}
         </div>
       )}
     </details>
@@ -310,8 +316,15 @@ function ReceiptRow({ receipt }: { receipt: ReceiptSummary }) {
 }
 
 export default function ReceiptsPage() {
-  const { data, isPending, isError, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useReceiptsList();
+  const {
+    data,
+    isPending,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useReceiptsList();
   const scanAll = useScanReceipt();
   const { showToast } = useToast();
 
@@ -334,8 +347,8 @@ export default function ReceiptsPage() {
     return <p className="page text-ink-muted">Laster …</p>;
   }
 
-  if (isError) {
-    return <p className="page">Noe gikk galt</p>;
+  if (!data) {
+    return <p className="page">{loadErrorText(error, 'Noe gikk galt')}</p>;
   }
 
   return (
@@ -370,6 +383,8 @@ export default function ReceiptsPage() {
           </section>
         ))
       )}
+
+      {isFetchNextPageError && <p>{loadErrorText(error, 'Noe gikk galt')}</p>}
 
       {hasNextPage && (
         <button

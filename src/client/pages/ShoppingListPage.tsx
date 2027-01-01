@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import type { ShoppingList, ShoppingListItem } from '../../shared/schemas.ts';
 import { isoWeekKey, todayInOslo } from '../../shared/dates.ts';
+import { NETWORK_MESSAGE } from '../../shared/usage.ts';
+import { isUnreachable, loadErrorText } from '../api/client.ts';
+import { sendPendingChecks } from '../lib/checkSync.ts';
+import { pendingChecks, subscribePendingChecks } from '../lib/offlineStore.ts';
 import { SHOPPING_CATEGORY_ORDER } from '../../shared/categories.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
-import { formatTimeInOslo } from '../lib/format.ts';
+import { formatShortDate, formatTimeInOslo } from '../lib/format.ts';
 import { findExactProduct, searchResults } from '../lib/productSearch.ts';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { logUsage } from '../lib/usage.ts';
@@ -41,8 +46,15 @@ function isoWeekNumber(date: string): number {
   return Number(isoWeekKey(date).split('-W')[1]);
 }
 
-function SuggestionsPreview() {
-  const { data: suggestions, isPending, isError } = useSuggestions();
+function savedAtLabel(savedAt: number): string {
+  const saved = new Date(savedAt);
+  const day = todayInOslo(saved);
+  const time = `kl. ${formatTimeInOslo(saved.toISOString())}`;
+  return day === todayInOslo() ? time : `${formatShortDate(day)} ${time}`;
+}
+
+function SuggestionsPreview({ offline }: { offline: boolean }) {
+  const { data: suggestions, isPending, isError, error } = useSuggestions();
   const { data: latestList } = useLatestShoppingList();
   const createList = useCreateShoppingList();
   // Only rendered/enabled through handleReopen, gated on completedToday below; the list id is
@@ -81,6 +93,8 @@ function SuggestionsPreview() {
         )}
       </div>
 
+      {offline && <p role="status">Uten nett. Det var ingen åpen handleliste sist.</p>}
+
       <div className="stack">
         <button
           type="button"
@@ -105,11 +119,9 @@ function SuggestionsPreview() {
       </div>
 
       {isPending && <p className="text-ink-muted">Laster …</p>}
-      {isError && <p>Noe gikk galt</p>}
-      {!isPending && !isError && suggestions.length === 0 && (
-        <p className="text-ink-muted">Ingen forslag ennå.</p>
-      )}
-      {!isPending && !isError && suggestions.length > 0 && (
+      {isError && suggestions === undefined && <p>{loadErrorText(error, 'Noe gikk galt')}</p>}
+      {suggestions?.length === 0 && <p className="text-ink-muted">Ingen forslag ennå.</p>}
+      {suggestions !== undefined && suggestions.length > 0 && (
         <ul className="flex flex-col">
           {suggestions.map((suggestion) => (
             <SuggestionCard key={suggestion.productId} suggestion={suggestion} />
@@ -120,7 +132,7 @@ function SuggestionsPreview() {
   );
 }
 
-function AddItemField({ listId }: { listId: number }) {
+function AddItemField({ listId, offline }: { listId: number; offline: boolean }) {
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const debouncedQuery = useDebouncedValue(query, DEBOUNCE_MS);
@@ -182,10 +194,11 @@ function AddItemField({ listId }: { listId: number }) {
         onFocus={() => setIsOpen(true)}
         onBlur={() => setIsOpen(false)}
         onKeyDown={handleKeyDown}
-        placeholder="Legg til vare …"
+        placeholder={offline ? 'Å legge til varer krever nett' : 'Legg til vare …'}
+        disabled={offline}
         className="field"
       />
-      {isOpen && (
+      {isOpen && !offline && (
         // Keeps focus in the input while the list's own scrollbar is used.
         <ul role="listbox" className="popover" onMouseDown={(event) => event.preventDefault()}>
           {shown.map((product) => (
@@ -235,32 +248,33 @@ function addedItemsLabel(count: number): string {
 
 type PendingRemoval = { item: ShoppingListItem; timeoutId: ReturnType<typeof setTimeout> };
 
-function OpenListView({ list }: { list: ShoppingList }) {
+type OpenListViewProps = {
+  list: ShoppingList;
+  /** When the list was fetched, if the server cannot be reached now; otherwise null. */
+  staleSince: number | null;
+};
+
+function OpenListView({ list, staleSince }: OpenListViewProps) {
+  const queryClient = useQueryClient();
   const completeList = useCompleteShoppingList(list.id);
   const reopen = useReopenShoppingList(list.id);
   const deleteList = useDeleteShoppingList(list.id);
   const refresh = useRefreshShoppingList(list.id);
   const deleteItem = useDeleteShoppingListItem();
   const { showToast } = useToast();
-  // Instant, revert-on-failure checked state, independent of the query cache's own timing (see
-  // useToggleShoppingListItem's doc comment): flipped synchronously in the click handler itself,
-  // so both the checkbox and which group the item is in update in the same tick as the tap. It
-  // lives only while a save of that item is in flight; after that the server's answer shows,
-  // including what another phone has changed since (T52).
-  const [checkedOverride, setCheckedOverride] = useState<Record<number, boolean>>({});
-  const savesInFlightRef = useRef<Record<number, number>>({});
+  // A stored queue read synchronously, so a tap shows in the same tick (T17), offline too.
+  const pending = useSyncExternalStore(subscribePendingChecks, pendingChecks);
   const toggle = useToggleShoppingListItem({
-    onSettled: ({ id }, error) => {
-      if (error !== null) {
-        showToast(apiErrorMessage(error));
-      }
-      const remaining = (savesInFlightRef.current[id] ?? 1) - 1;
-      savesInFlightRef.current[id] = remaining;
-      if (remaining === 0) {
-        setCheckedOverride(({ [id]: _settled, ...rest }) => rest);
-      }
-    },
+    onError: (error) => showToast(apiErrorMessage(error)),
   });
+  // The ref stops a second tap in the same tick; the state is what the button shows.
+  const finishingRef = useRef(false);
+  const [isFinishing, setFinishingState] = useState(false);
+  function setFinishing(finishing: boolean) {
+    finishingRef.current = finishing;
+    setFinishingState(finishing);
+  }
+
   // Deferred removal (T31): tapping "Fjern" hides the row and offers "Angre" for 6s before the
   // DELETE is actually sent. Only one removal is pending at a time, so a ref (not state) holds it
   // — the timeout callback and the "second removal" and "unmount" flush paths all need the current
@@ -272,7 +286,7 @@ function OpenListView({ list }: { list: ShoppingList }) {
     .filter((item) => item.id !== removedItemId)
     .map((item) => ({
       ...item,
-      checked: checkedOverride[item.id] ?? item.checked,
+      checked: pending[item.id] ?? item.checked,
     }));
   const uncheckedItems = items.filter((item) => !item.checked);
   const checkedItems = items.filter((item) => item.checked);
@@ -313,10 +327,7 @@ function OpenListView({ list }: { list: ShoppingList }) {
   }, []);
 
   function handleToggle(item: ShoppingListItem) {
-    const nextChecked = !(checkedOverride[item.id] ?? item.checked);
-    setCheckedOverride((current) => ({ ...current, [item.id]: nextChecked }));
-    savesInFlightRef.current[item.id] = (savesInFlightRef.current[item.id] ?? 0) + 1;
-    toggle.mutate({ id: item.id, checked: nextChecked });
+    toggle.mutate({ id: item.id, checked: !(pendingChecks()[item.id] ?? item.checked) });
   }
 
   function handleRemove(item: ShoppingListItem) {
@@ -337,10 +348,31 @@ function OpenListView({ list }: { list: ShoppingList }) {
   }
 
   function handleComplete() {
+    if (finishingRef.current) {
+      return;
+    }
+    setFinishing(true);
     // A pending removal must not outlive the list it belongs to (T31 review F1): flushed here,
     // while the list is still open, instead of possibly racing the completion via the unmount
     // flush and hitting a 409 on a now-done list, which would replace this toast with the error.
     sendPendingRemoval();
+    const unsent = () => list.items.some((item) => pendingChecks()[item.id] !== undefined);
+    if (!unsent()) {
+      complete();
+      return;
+    }
+    // Completed first, the server would refuse the check-offs that have not reached it.
+    void sendPendingChecks(queryClient).then(() => {
+      if (unsent()) {
+        setFinishing(false);
+        showToast(NETWORK_MESSAGE);
+        return;
+      }
+      complete();
+    });
+  }
+
+  function complete() {
     completeList.mutate(undefined, {
       onSuccess: () => {
         showToast('Handleturen er fullført', {
@@ -353,6 +385,7 @@ function OpenListView({ list }: { list: ShoppingList }) {
         });
       },
       onError: (mutationError) => showToast(apiErrorMessage(mutationError)),
+      onSettled: () => setFinishing(false),
     });
   }
 
@@ -389,12 +422,15 @@ function OpenListView({ list }: { list: ShoppingList }) {
         <p className="text-ink-muted">
           {checkedItems.length} av {items.length} kjøpt
         </p>
+        {staleSince !== null && (
+          <p role="status">Uten nett. Viser lista fra {savedAtLabel(staleSince)}.</p>
+        )}
       </div>
 
       {/* Sticky, so adding is at hand wherever the list is scrolled to; the popover opens
           downwards and the z-index keeps it above the rows and the bottom bar (T53). */}
       <div className="sticky top-0 z-10 -mx-5 -my-2 bg-paper px-5 py-2">
-        <AddItemField listId={list.id} />
+        <AddItemField listId={list.id} offline={staleSince !== null} />
       </div>
 
       {uncheckedItems.length === 0 && checkedItems.length === 0 ? (
@@ -449,10 +485,10 @@ function OpenListView({ list }: { list: ShoppingList }) {
           type="button"
           onClick={handleComplete}
           data-usage="finish-trip"
-          disabled={completeList.isPending}
+          disabled={isFinishing || completeList.isPending}
           className="btn btn-primary"
         >
-          Ferdig handlet
+          {isFinishing ? 'Fullfører …' : 'Ferdig handlet'}
         </button>
         <button
           type="button"
@@ -469,7 +505,7 @@ function OpenListView({ list }: { list: ShoppingList }) {
 }
 
 export default function ShoppingListPage() {
-  const { data: list, isPending, isError } = useCurrentShoppingList();
+  const { data: list, isPending, isError, error, dataUpdatedAt } = useCurrentShoppingList();
 
   if (isPending) {
     return <p className="page text-ink-muted">Laster …</p>;
@@ -477,8 +513,14 @@ export default function ShoppingListPage() {
 
   // A failed poll keeps the list that is already on screen (T52).
   if (isError && list === undefined) {
-    return <p className="page">Noe gikk galt</p>;
+    return <p className="page">{loadErrorText(error, 'Noe gikk galt')}</p>;
   }
 
-  return list === null ? <SuggestionsPreview /> : <OpenListView list={list} />;
+  const offline = isError && isUnreachable(error);
+
+  return list === null ? (
+    <SuggestionsPreview offline={offline} />
+  ) : (
+    <OpenListView list={list as ShoppingList} staleSince={offline ? dataUpdatedAt : null} />
+  );
 }

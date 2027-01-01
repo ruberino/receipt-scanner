@@ -4,6 +4,7 @@ import { isoWeekKey, todayInOslo } from '../../shared/dates.ts';
 import { formatOre } from '../../shared/money.ts';
 import { formatDateWithRelative, formatQuantity, formatShortDate } from '../lib/format.ts';
 import { useShoppingListDetail } from '../api/queries.ts';
+import { loadErrorText } from '../api/client.ts';
 
 /** `isoWeekKey` works for any date within a week, not only its Monday (T32). */
 function isoWeekNumber(date: string): number {
@@ -93,14 +94,14 @@ function TripSection({ trip }: { trip: Trip }) {
 export default function ShoppingListDetailPage() {
   const params = useParams<{ id: string }>();
   const id = Number(params.id);
-  const { data, isPending, isError } = useShoppingListDetail(id);
+  const { data, isPending, error } = useShoppingListDetail(id);
 
   if (isPending) {
     return <p className="page text-ink-muted">Laster …</p>;
   }
 
-  if (isError || !data) {
-    return <p className="page">Fant ikke handlelisten.</p>;
+  if (!data) {
+    return <p className="page">{loadErrorText(error, 'Fant ikke handlelisten.')}</p>;
   }
 
   // The editable list lives at "/"; this page is the read-only look-back at a completed one.

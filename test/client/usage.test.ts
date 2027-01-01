@@ -177,6 +177,8 @@ describe('usage log', () => {
       vi.mocked(fetch).mockImplementationOnce(() => Promise.reject(new TypeError('offline')));
 
       await call('/api/products');
+      answer(200);
+      await call('/api/products');
 
       expect(await flushed()).toMatchObject([
         { kind: 'api_error', detail: 'GET /api/products network' },

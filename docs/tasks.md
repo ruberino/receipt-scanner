@@ -1339,3 +1339,23 @@ Acceptance criteria:
 
 Tests: red first for each rule.
 
+
+---
+
+## T64 — Handlelisten uten nett
+
+Goal: the shopping list works in a store without coverage (ADR-0027).
+
+Files: `src/client/serviceWorker.js`, `vite.serviceWorker.ts`, `src/client/lib/offlineStore.ts`, `checkSync.ts`, `queryClient.ts`, the API client, the shopping list page, `src/server/app.ts`, tests, `docs/architecture.md`, `docs/adr/0027-shopping-list-without-network.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- Opened cold without network, the app shows the last seen open list and `Uten nett. Viser lista fra kl. …`.
+- A check-off shows at once without network or while a request hangs, survives closing the app and is sent when the server can be reached; the last choice per item wins.
+- A check-off for a deleted item, deleted list or completed list is dropped silently.
+- A 401 keeps queued check-offs until after login; logging out clears the stored list and the queue.
+- Adding items and the other pages say in plain words that they need network.
+- The service worker caches the app shell only; a new deploy shows on the next open with network, never mixed with the old one.
+- The five checks pass in the container; no extraction eval (no prompt, model or LLM schema change).
+
+Tests: red first for each rule.

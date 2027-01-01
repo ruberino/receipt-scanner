@@ -29,7 +29,9 @@ import type {
   StatsSummary,
   Suggestion,
 } from '../../shared/schemas.ts';
-import { ApiRequestError, fetchJson, uploadFile } from './client.ts';
+import { ApiRequestError, fetchJson, REQUEST_TIMEOUT_MS, uploadFile } from './client.ts';
+import { checkOff, CURRENT_SHOPPING_LIST_KEY, subscribeRejectedChecks } from '../lib/checkSync.ts';
+import { clearOfflineData, loadStoredList, saveList, setSession } from '../lib/offlineStore.ts';
 
 const POLLING_STATUSES = new Set<ReceiptStatus>(['pending', 'processing']);
 const POLLING_INTERVAL_MS = 2000;
@@ -57,7 +59,11 @@ type MeResponse = { authenticated: true };
 export function useMe() {
   return useQuery({
     queryKey: ['me'],
-    queryFn: () => fetchJson<MeResponse>('/api/auth/me'),
+    queryFn: async () => {
+      const me = await fetchJson<MeResponse>('/api/auth/me', {}, { timeoutMs: REQUEST_TIMEOUT_MS });
+      setSession(true);
+      return me;
+    },
     retry: false,
   });
 }
@@ -81,6 +87,7 @@ export function useLogout() {
     mutationFn: () => fetchJson<void>('/api/auth/logout', { method: 'POST' }),
     onSettled: () => {
       // A 401 here means the cookie was already invalid: logged out either way.
+      clearOfflineData();
       queryClient.clear();
     },
   });
@@ -389,16 +396,21 @@ export function useSuggestions() {
   });
 }
 
-const CURRENT_SHOPPING_LIST_KEY = ['shopping-list', 'current'];
 const OPEN_LIST_REFETCH_MS = 15_000;
 
-/** `null` means "no open list" (the server answers 404), a real success state, not an error. */
+/** `null` means "no open list" (the server answers 404), a real success state, not an error.
+ * The last answer is stored, so the list is there when the app is opened without coverage
+ * (ADR-0027). */
 export function useCurrentShoppingList() {
-  return useQuery({
+  const query = useQuery({
     queryKey: CURRENT_SHOPPING_LIST_KEY,
     queryFn: async () => {
       try {
-        return await fetchJson<ShoppingList>('/api/shopping-lists/current');
+        return await fetchJson<ShoppingList>(
+          '/api/shopping-lists/current',
+          {},
+          { timeoutMs: REQUEST_TIMEOUT_MS },
+        );
       } catch (error) {
         if (error instanceof ApiRequestError && error.status === 404) {
           return null;
@@ -406,9 +418,22 @@ export function useCurrentShoppingList() {
         throw error;
       }
     },
+    initialData: () => loadStoredList()?.list,
+    initialDataUpdatedAt: () => loadStoredList()?.savedAt,
+    // The poll is the retry; backing off first would only delay saying that the list is old.
+    retry: false,
     // Two phones share the open list. React Query skips interval fetches while the page is hidden.
-    refetchInterval: (query) => (query.state.data ? OPEN_LIST_REFETCH_MS : false),
+    refetchInterval: (state) => (state.state.data ? OPEN_LIST_REFETCH_MS : false),
   });
+
+  const { data, dataUpdatedAt } = query;
+  useEffect(() => {
+    if (data !== undefined) {
+      saveList(data, dataUpdatedAt);
+    }
+  }, [data, dataUpdatedAt]);
+
+  return query;
 }
 
 export function useCreateShoppingList() {
@@ -438,46 +463,22 @@ export function useCreateShoppingListItem(listId: number) {
 }
 
 /**
- * Unbound so every row can share it. The instant, revert-on-failure checked state itself lives in
- * `OpenListView`'s own state, not react-query's cache: `useMutation`'s `onMutate` still isn't
- * synchronous with the click that triggers `.mutate()` (its internal state machine always defers
- * at least a tick, async `onMutate` or not), which is exactly the T17 suppressed-checkbox bug again
- * if the checkbox's `checked` prop is bound to anything that updates on that delay. Plain local
- * `useState`, flipped directly in the click handler, is the only thing synchronous enough.
- *
- * `onSettled` is per hook, not per `mutate` call: react-query runs per-call callbacks for the last
- * call only, and two quick taps are two calls. It fires once the refetch has landed (T52).
+ * Check-offs go through a stored queue (ADR-0027): shown at once, kept across reloads and sent
+ * when the server can be reached. `onError` is for a save the server refused.
  */
-export function useToggleShoppingListItem({
-  onSettled,
-}: {
-  onSettled: (variables: { id: number; checked: boolean }, error: Error | null) => void;
-}) {
+export function useToggleShoppingListItem({ onError }: { onError: (error: Error) => void }) {
   const queryClient = useQueryClient();
+  const onErrorRef = useRef(onError);
 
-  return useMutation({
-    mutationFn: ({ id, checked }: { id: number; checked: boolean }) =>
-      fetchJson<ShoppingListItem>(`/api/shopping-list-items/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ checked }),
-      }),
-    // The saved item goes into the cache at once, so a refetch that fails cannot show the state
-    // from before the save.
-    onSuccess: (saved) => {
-      queryClient.setQueryData<ShoppingList | null>(
-        CURRENT_SHOPPING_LIST_KEY,
-        (list) =>
-          list && {
-            ...list,
-            items: list.items.map((item) => (item.id === saved.id ? saved : item)),
-          },
-      );
-    },
-    onSettled: async (_saved, error, variables) => {
-      await queryClient.invalidateQueries({ queryKey: CURRENT_SHOPPING_LIST_KEY });
-      onSettled(variables, error);
-    },
+  useEffect(() => {
+    onErrorRef.current = onError;
   });
+  useEffect(() => subscribeRejectedChecks((error) => onErrorRef.current(error)), []);
+
+  return {
+    mutate: ({ id, checked }: { id: number; checked: boolean }) =>
+      checkOff(queryClient, id, checked),
+  };
 }
 
 /** Name/quantity edits (T32); `useToggleShoppingListItem` stays separate for its own instant-UI

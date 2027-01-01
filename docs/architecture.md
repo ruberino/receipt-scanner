@@ -943,3 +943,9 @@ Docker, `start.sh`, `litestream.yml` and `render.yaml` follow ADR-0011 with the 
 - Compare the shopping list against the next receipt to learn forgotten items.
 - Export products and history as CSV.
 - Optional integration with the `shopper` app for prices.
+
+## Shopping list without network (T64, ADR-0027)
+
+This replaces "offline scanning and background sync" in section 1 for the shopping list only; scanning still needs network.
+A service worker keeps the app shell, and `localStorage` keeps the last seen open list and the check-offs not yet sent.
+The build writes `dist/client/sw.js` (`vite.serviceWorker.ts`), and the server has the browser revalidate it and `index.html`.
