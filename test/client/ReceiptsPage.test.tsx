@@ -195,7 +195,39 @@ describe('ReceiptsPage', () => {
 
     expect(screen.getByText('KIWI Torshov')).toBeInTheDocument();
     expect(screen.getByText(/123,45\s*kr/)).toBeInTheDocument();
-    expect(screen.getByText('Ferdig')).toBeInTheDocument();
+    expect(screen.queryByText('Ferdig')).not.toBeInTheDocument();
+  });
+
+  it('shows a status only for a receipt that is not done (T53)', () => {
+    mockList([[receipt({ id: 1 }), receipt({ id: 2, status: 'failed' })]]);
+    renderReceiptsPage();
+
+    expect(screen.getByText('Feilet')).toBeInTheDocument();
+    expect(screen.queryByText('Ferdig')).not.toBeInTheDocument();
+  });
+
+  it('groups the list under month headings, by upload date when there is no purchase date (T53)', () => {
+    mockList([
+      [
+        receipt({ id: 1, storeName: 'A', purchasedAt: '2026-12-03' }),
+        receipt({ id: 2, storeName: 'B', purchasedAt: '2026-12-01' }),
+        receipt({
+          id: 3,
+          storeName: 'C',
+          purchasedAt: null,
+          // 00:30 on 1 November in Oslo.
+          createdAt: '2026-10-31T23:30:00.000Z',
+        }),
+      ],
+    ]);
+    renderReceiptsPage();
+
+    const headings = screen.getAllByRole('heading', { level: 2 });
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      'desember 2026',
+      'november 2026',
+    ]);
+    expect(headings[0]?.closest('section')?.querySelectorAll('li')).toHaveLength(2);
   });
 
   it('shows the warning count when there are warnings', () => {
@@ -413,7 +445,7 @@ describe('ReceiptsPage — Statistikk og historikk', () => {
     expect(vi.mocked(useStatsSummary)).toHaveBeenCalledWith(true);
     expect(vi.mocked(useShoppingListHistory)).toHaveBeenCalledWith(true);
     expect(screen.getByText('aug. 2026')).toBeInTheDocument();
-    expect(screen.getByText(/50,00\s*kr/)).toBeInTheDocument();
+    expect(screen.getByText(/^50\s*kr$/)).toBeInTheDocument();
     expect(screen.getByText('Mest kjøpt, alle kvitteringer')).toBeInTheDocument();
     expect(screen.getByText('Lettmelk 1 l')).toBeInTheDocument();
     expect(screen.getByText('4×')).toBeInTheDocument();
@@ -433,6 +465,31 @@ describe('ReceiptsPage — Statistikk og historikk', () => {
     expect(screen.getByText('12')).toBeInTheDocument(); // proposedItems
     expect(screen.getByText('7')).toBeInTheDocument(); // acceptedItems
     expect(screen.getByText('5')).toBeInTheDocument(); // boughtItems
+  });
+
+  it('shows large monthly totals in whole kroner (T53)', async () => {
+    mockList([]);
+    mockStats({
+      data: {
+        months: [monthlyStats({ totalOre: 1234560 })],
+        topProducts: [],
+        aiProposals: { proposals: 0, proposedItems: 0, acceptedItems: 0, boughtItems: 0 },
+        trips: {
+          completedLists: 0,
+          listsWithReceipt: 0,
+          plannedItems: 0,
+          boughtItems: 0,
+          unplannedItems: 0,
+        },
+      },
+    });
+    mockHistory();
+    renderReceiptsPage();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText('Statistikk og historikk'));
+
+    expect(screen.getByText(/^12\s346\s*kr$/)).toBeInTheDocument();
   });
 
   it('links each history row to its detail page and shows the trip counts label when set', async () => {

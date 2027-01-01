@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
 import type { GroupCandidate, Product } from '../../shared/schemas.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
+import { normalizeText } from '../../shared/normalize.ts';
 import { formatRelativeDate } from '../lib/format.ts';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { useCreateProductGroup, useGroupCandidates, useProducts } from '../api/queries.ts';
@@ -44,10 +45,14 @@ function ProductRow({
   product,
   parentName,
   indented,
+  toggle,
 }: {
   product: Product;
   parentName: string | null;
   indented: boolean;
+  /** Set for a group whose variants this row can show and hide. `count` is how many it opens,
+   * which is fewer than `variantCount` when some are suppressed. */
+  toggle?: { count: number; isExpanded: boolean; onToggle: () => void };
 }) {
   return (
     <li className={`${indented ? 'pl-8' : ''}`}>
@@ -58,7 +63,7 @@ function ProductRow({
         </div>
         <p className="meta">
           <span>{product.category ?? 'Annet'}</span>
-          {product.variantCount > 0 && (
+          {product.variantCount > 0 && toggle === undefined && (
             <span className="sep">{variantCountLabel(product.variantCount)}</span>
           )}
           {parentName !== null && !indented && <span className="sep">variant av {parentName}</span>}
@@ -73,6 +78,18 @@ function ProductRow({
           )}
         </p>
       </Link>
+      {toggle !== undefined && (
+        <button
+          type="button"
+          onClick={toggle.onToggle}
+          aria-expanded={toggle.isExpanded}
+          aria-label={`${variantCountLabel(toggle.count)} av ${product.name}`}
+          className="link min-h-11 text-meta"
+        >
+          {variantCountLabel(toggle.count)}
+          <span aria-hidden="true"> {toggle.isExpanded ? '▴' : '▾'}</span>
+        </button>
+      )}
     </li>
   );
 }
@@ -177,6 +194,7 @@ export default function ProductsPage() {
   const [query, setQuery] = useState('');
   const [includeSuppressed, setIncludeSuppressed] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
   const debouncedQuery = useDebouncedValue(query, DEBOUNCE_MS);
   // Unfiltered, for the candidates block and for naming a variant's parent when the parent itself
   // is filtered out of `data` by the search text (T40, ADR-0019).
@@ -184,6 +202,32 @@ export default function ProductsPage() {
   const { data, isPending, isError } = useProducts({ q: debouncedQuery, includeSuppressed });
   const idsInResult = new Set((data ?? []).map((product) => product.id));
   const namesById = new Map((allProducts ?? []).map((product) => [product.id, product.name]));
+  // A search only returns what matches it, so every variant in a searched result is shown.
+  const isSearching = normalizeText(debouncedQuery) !== '';
+
+  // One entry per row that is not folded under a group in the result; a variant whose parent is
+  // not in the result is an entry of its own. Paging counts these, so opening a group never
+  // pushes its variants onto the next page.
+  const topLevel: Product[] = [];
+  const variantsByParent = new Map<number, Product[]>();
+  for (const product of data ?? []) {
+    if (product.parentId !== null && idsInResult.has(product.parentId)) {
+      const siblings = variantsByParent.get(product.parentId) ?? [];
+      variantsByParent.set(product.parentId, [...siblings, product]);
+    } else {
+      topLevel.push(product);
+    }
+  }
+
+  function toggleExpanded(id: number) {
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      return next;
+    });
+  }
 
   return (
     <div className="page">
@@ -226,25 +270,37 @@ export default function ProductsPage() {
       )}
       {!isPending && !isError && data.length > 0 && (
         <ul className="flex flex-col">
-          {data.slice(0, visibleCount).map((product) => {
-            // The server places every child right after its parent, as one block, when both are
-            // in the result (T40); a sibling further down that block is still indented, so "both
-            // present" is a set membership check, not "is the row right above me my parent".
-            const indented = product.parentId !== null && idsInResult.has(product.parentId);
-            const parentName =
-              product.parentId !== null ? (namesById.get(product.parentId) ?? null) : null;
+          {topLevel.slice(0, visibleCount).map((product) => {
+            const variants = variantsByParent.get(product.id) ?? [];
+            const isExpanded = isSearching || expandedIds.has(product.id);
             return (
-              <ProductRow
-                key={product.id}
-                product={product}
-                parentName={parentName}
-                indented={indented}
-              />
+              <Fragment key={product.id}>
+                <ProductRow
+                  product={product}
+                  parentName={
+                    product.parentId !== null ? (namesById.get(product.parentId) ?? null) : null
+                  }
+                  indented={false}
+                  toggle={
+                    !isSearching && variants.length > 0
+                      ? {
+                          count: variants.length,
+                          isExpanded,
+                          onToggle: () => toggleExpanded(product.id),
+                        }
+                      : undefined
+                  }
+                />
+                {isExpanded &&
+                  variants.map((variant) => (
+                    <ProductRow key={variant.id} product={variant} parentName={null} indented />
+                  ))}
+              </Fragment>
             );
           })}
         </ul>
       )}
-      {!isPending && !isError && data.length > visibleCount && (
+      {!isPending && !isError && topLevel.length > visibleCount && (
         <button
           type="button"
           onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}

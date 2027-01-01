@@ -9,6 +9,12 @@ const DATE_FORMATTER = new Intl.DateTimeFormat('nb-NO', {
 });
 const SHORT_DATE_FORMATTER = new Intl.DateTimeFormat('nb-NO', { day: 'numeric', month: 'short' });
 const MONTH_FORMATTER = new Intl.DateTimeFormat('nb-NO', { month: 'short', year: 'numeric' });
+const LONG_MONTH_FORMATTER = new Intl.DateTimeFormat('nb-NO', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const WHOLE_KRONER_FORMATTER = new Intl.NumberFormat('nb-NO', { maximumFractionDigits: 0 });
 const TIME_IN_OSLO_FORMATTER = new Intl.DateTimeFormat('nb-NO', {
   hour: '2-digit',
   minute: '2-digit',
@@ -69,6 +75,16 @@ export function formatTimeInOslo(isoTimestamp: string): string {
 export function formatMonth(month: string): string {
   const [year, monthNumber] = month.split('-').map(Number);
   return MONTH_FORMATTER.format(new Date(Date.UTC(year!, monthNumber! - 1, 1)));
+}
+
+/** `formatLongMonth('2026-12')` → `desember 2026`. */
+export function formatLongMonth(month: string): string {
+  return LONG_MONTH_FORMATTER.format(toUtcDate(`${month}-01`));
+}
+
+/** `formatWholeKroner(1234560)` → `12 346 kr`: for totals where øre only cost width. */
+export function formatWholeKroner(ore: number): string {
+  return `${WHOLE_KRONER_FORMATTER.format(Math.round(ore / 100))}\u00A0kr`;
 }
 
 /** `formatWeek('2026-08-24')` → `Uke 35, 2026`, via `isoWeekKey`'s `2026-W35`. */

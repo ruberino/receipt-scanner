@@ -11,7 +11,13 @@ import type {
 import { formatOre } from '../../shared/money.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
 import { todayInOslo } from '../../shared/dates.ts';
-import { formatDateWithRelative, formatMonth, formatWeek } from '../lib/format.ts';
+import {
+  formatDateWithRelative,
+  formatLongMonth,
+  formatMonth,
+  formatWeek,
+  formatWholeKroner,
+} from '../lib/format.ts';
 import {
   useReceiptsList,
   useScanReceipt,
@@ -51,6 +57,26 @@ function dateLabel(receipt: ReceiptSummary): string {
   return `Lastet opp ${formatDateWithRelative(createdAtOsloDate)}`;
 }
 
+/** The month a receipt is listed under: the purchase date, else the upload date in Oslo. */
+function receiptMonth(receipt: ReceiptSummary): string {
+  return (receipt.purchasedAt ?? todayInOslo(new Date(receipt.createdAt))).slice(0, 7);
+}
+
+/** In the server's order; a `Map` so a month never gets two headings. */
+function groupByMonth(receipts: ReceiptSummary[]): [string, ReceiptSummary[]][] {
+  const groups = new Map<string, ReceiptSummary[]>();
+  for (const receipt of receipts) {
+    const month = receiptMonth(receipt);
+    const group = groups.get(month);
+    if (group) {
+      group.push(receipt);
+    } else {
+      groups.set(month, [receipt]);
+    }
+  }
+  return [...groups];
+}
+
 function shoppingListStatusLabel(status: ShoppingListSummary['status']): string {
   return status === 'open' ? 'Åpen' : 'Fullført';
 }
@@ -76,13 +102,15 @@ function MonthlyBarsSection({ months }: { months: MonthlyStats[] }) {
             <span className="meta w-20 flex-shrink-0 whitespace-nowrap">
               {formatMonth(month.month)}
             </span>
-            <div className="bg-shell/60 h-3 flex-1 rounded-full">
+            <div className="bg-shell/60 h-3 min-w-0 flex-1 rounded-full">
               <div
                 className="bg-accent h-3 rounded-full"
                 style={{ width: `${maxOre === 0 ? 0 : (month.totalOre / maxOre) * 100}%` }}
               />
             </div>
-            <span className="w-20 flex-shrink-0 text-right">{formatOre(month.totalOre)}</span>
+            <span className="w-24 flex-shrink-0 text-right whitespace-nowrap">
+              {formatWholeKroner(month.totalOre)}
+            </span>
           </li>
         ))}
       </ul>
@@ -254,7 +282,7 @@ function ReceiptRow({ receipt }: { receipt: ReceiptSummary }) {
         <span className="whitespace-nowrap">
           {receipt.totalOre !== null ? formatOre(receipt.totalOre) : '–'}
         </span>
-        <ReceiptStatusBadge status={receipt.status} />
+        {receipt.status !== 'done' && <ReceiptStatusBadge status={receipt.status} />}
 
         {receipt.status === 'uploaded' && (
           <button
@@ -320,11 +348,16 @@ export default function ReceiptsPage() {
       {receipts.length === 0 ? (
         <p className="text-ink-muted">Ingen kvitteringer ennå.</p>
       ) : (
-        <ul className="flex flex-col">
-          {receipts.map((receipt) => (
-            <ReceiptRow key={receipt.id} receipt={receipt} />
-          ))}
-        </ul>
+        groupByMonth(receipts).map(([month, monthReceipts]) => (
+          <section key={month} className="stack gap-0">
+            <h2 className="eyebrow">{formatLongMonth(month)}</h2>
+            <ul className="flex flex-col">
+              {monthReceipts.map((receipt) => (
+                <ReceiptRow key={receipt.id} receipt={receipt} />
+              ))}
+            </ul>
+          </section>
+        ))
       )}
 
       {hasNextPage && (

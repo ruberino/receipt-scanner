@@ -191,7 +191,11 @@ export function useUpdateReceipt(id: number) {
         method: 'PATCH',
         body: JSON.stringify(body),
       }),
-    onSuccess: () => invalidateReceiptRelated(queryClient, id),
+    onSuccess: (receipt) => {
+      // The header turns back into text as soon as the save lands, before any refetch (T53).
+      queryClient.setQueryData(['receipt', id], receipt);
+      invalidateReceiptRelated(queryClient, id);
+    },
   });
 }
 
@@ -509,7 +513,7 @@ export function useDeleteShoppingListItem() {
 export function useStatsSummary(enabled: boolean) {
   return useQuery({
     queryKey: ['stats', 'summary'],
-    queryFn: () => fetchJson<StatsSummary>('/api/stats/summary'),
+    queryFn: () => fetchJson<StatsSummary>('/api/stats/summary?months=12'),
     enabled,
   });
 }

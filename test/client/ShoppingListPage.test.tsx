@@ -508,6 +508,27 @@ describe('ShoppingListPage', () => {
       expect(toggleMutate).toHaveBeenCalledWith({ id: 1, checked: true });
     });
 
+    it('shows the reason only in the edit state (T53)', async () => {
+      const reason = 'Kjøpes ca. hver 7. dag, sist for 7 dager siden';
+      mockList(list({ items: [item({ id: 1, name: 'Lettmelk 1 l', reason })] }));
+      renderPage();
+      const user = userEvent.setup();
+
+      expect(screen.queryByText(reason)).not.toBeInTheDocument();
+      await user.click(screen.getByLabelText('Rediger Lettmelk 1 l'));
+      expect(screen.getByText(reason)).toBeInTheDocument();
+    });
+
+    it('puts "Legg til vare" above the items (T53)', () => {
+      mockList(list({ items: [item({ id: 1, name: 'Lettmelk 1 l' })] }));
+      renderPage();
+
+      const field = screen.getByRole('combobox', { name: 'Legg til vare' });
+      expect(field.compareDocumentPosition(screen.getByText('Lettmelk 1 l'))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    });
+
     it('opens inline editing from the pencil button, not by tapping the name (T32 review F1)', async () => {
       mockList(list({ items: [item({ id: 1, name: 'Lettmelk 1 l', checked: false })] }));
       renderPage();

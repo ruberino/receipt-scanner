@@ -1035,6 +1035,27 @@ The claim that a Shortcut cannot send `Cookie` is inferred from NSURLSession's r
 
 ---
 
+## T53 — The pages read well on a phone
+
+Goal: at 375 px with a large household's data, what is used most is on the first screen and nothing passes the page margin.
+
+Files: `src/client/**`, `test/client/**`, `docs/architecture.md` section 10, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- `Legg til vare` is under the shopping list header and stays in view while scrolling.
+- A shopping list row is one line, 44 px high; the reason shows in the edit state; pencil and `×` are in the same column on every row.
+- Monthly totals show whole kroner for the last 12 months, inside the page margin.
+- The receipts list has month headings and shows a status only when a receipt is not done.
+- A done receipt shows store, date and total as text with `Rediger`; line amounts stay inside the page margin.
+- Variants are folded under their group behind `n varianter`; a search shows the ones it finds.
+- Bottom navigation labels are centred in equal quarters; the scan page has a heading.
+- The five checks pass in the container.
+
+Tests: `test/client/`.
+
+---
+
 ## T44 — Lim inn et bilde på /scan
 
 Goal: an image on the clipboard — a screenshot, a picture copied from a web page — is uploaded by pasting it on `/scan`, through the same entry point the file input and the drop already use.
