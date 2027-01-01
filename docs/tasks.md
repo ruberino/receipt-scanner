@@ -1117,7 +1117,7 @@ Files: `src/server/domain/suggestions.ts`, `productStats.ts`, `productGroups.ts`
 
 Acceptance criteria:
 
-- A product needs `clamp(ceil(historyWeeks / 6), 2, 4)` purchase weeks in the last 26 weeks; `historyWeeks` is derived from the input, and a two-week-old household still gets suggestions.
+- A product needs `clamp(ceil(historyWeeks / 6), 2, 6)` purchase weeks in the last 26 weeks; `historyWeeks` is derived from the input, and a two-week-old household still gets suggestions.
 - A product not bought for more than `max(21, 2.5 × median gap)` days is not suggested.
 - The due rule, the frequency rule and the bought-today-or-yesterday rule are unchanged.
 - Ranked by purchase weeks in the last 26 weeks, then name; `score` is that count; at most 40.

@@ -560,7 +560,7 @@ The list is the household's basic shopping list, so it holds staples, ranked by 
 Before the products are evaluated, once for the whole input:
 
 - `historyWeeks` = the number of ISO weeks from the week of the earliest purchase in `histories` to the week of `today`, both included.
-- `requiredWeeks = min(4, max(2, ceil(historyWeeks / 6)))`: 2 up to 12 weeks of history, 3 up to 18, 4 after that.
+- `requiredWeeks = min(6, max(2, ceil(historyWeeks / 6)))`: 2 up to 12 weeks of history, then one more per 6 weeks, and 6 from 31 weeks on.
 
 Algorithm, evaluated per product:
 

@@ -93,13 +93,17 @@ describe('computeSuggestions — household staples (T50)', () => {
     expect(names(12)).not.toContain('To uker');
   });
 
-  it('never requires more than four purchase weeks', () => {
+  it('requires six purchase weeks of a year-long household, and never more', () => {
     const suggestions = computeSuggestions(
-      [yearLong, history(105, 'Fire uker', weeklyUntil('2026-08-28', 4))],
+      [
+        yearLong,
+        history(105, 'Seks uker', weeklyUntil('2026-08-28', 6)),
+        history(107, 'Fem uker', weeklyUntil('2026-08-28', 5)),
+      ],
       today,
     );
 
-    expect(suggestions.map((s) => s.name)).toContain('Fire uker');
+    expect(suggestions.map((s) => s.name)).toEqual(['Årsvare', 'Seks uker']);
   });
 
   it('counts only purchase weeks within the last 26 weeks', () => {
