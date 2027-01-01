@@ -73,7 +73,7 @@ function isProductCategory(value: string): value is ProductCategory {
  * name, whatever `productId` came with it, so a model naming a specific flavour still adds the
  * group and is filtered exactly like the group would be; drops an item whose `productId` is not
  * in the context or whose `category` is unknown, de-duplicates by normalised name (against the
- * response itself and against `listItems`), filters out anything `onList`, `dismissed`, `rejected`
+ * response itself and against `listItems`) and anything named like a suppressed product, filters out anything `onList`, `dismissed`, `rejected`
  * or bought today or yesterday as a defence against the model ignoring the prompt's own rule, and
  * returns at most 15 items. Any failure — network, timeout, an answer cut off at the token budget,
  * or one that does not parse — surfaces as `ProposalFailedError`, since a proposal with no result
@@ -84,6 +84,8 @@ export async function runProposal(
   context: ProposalContext,
   listId: number,
   logger?: Pick<FastifyBaseLogger, 'warn'>,
+  /** Suppressed products are left out of the context, so the model can offer one back as new. */
+  suppressedNames: readonly string[] = [],
 ): Promise<ProposalResult> {
   const request = buildProposalRequest(context, listId);
 
@@ -134,6 +136,7 @@ export async function runProposal(
     }
   }
 
+  const suppressed = new Set(suppressedNames.map((name) => normalizeText(name)));
   let droppedUnknown = 0;
   const seenNames = new Set<string>();
   const filtered: Omit<ProposedItem, 'index'>[] = [];
@@ -157,7 +160,7 @@ export async function runProposal(
     }
 
     const normalizedName = normalizeText(name);
-    if (seenNames.has(normalizedName)) {
+    if (seenNames.has(normalizedName) || suppressed.has(normalizedName)) {
       continue;
     }
 

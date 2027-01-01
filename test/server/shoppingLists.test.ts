@@ -1629,3 +1629,46 @@ describe('POST /api/shopping-lists/:id/proposals/:proposalId/accept', () => {
     expect(names).toEqual(['Lettmelk 1 l', 'Vare 1']);
   });
 });
+
+describe('POST /api/shopping-lists/:id/proposals with suppressed products (T51)', () => {
+  it('drops a suppressed product, and a variant of a suppressed group, returned as new items', async () => {
+    const item = (name: string) => ({
+      productId: null,
+      name,
+      category: 'Snacks',
+      quantityText: null,
+      reason: 'x',
+      kind: 'vane',
+    });
+    const llm = new FakeLlmClient([
+      {
+        text: JSON.stringify({ items: [item('Brus'), item('Chips salt'), item('Nøtter')] }),
+        finishReason: 'stop',
+        model: 'grok-4.6',
+        usage: { promptTokens: 1, completionTokens: 1 },
+        durationMs: 1,
+      },
+    ]);
+    app = createTestApp({ now: () => new Date(NOW), llmClient: llm });
+    cookie = await loginCookie(app);
+    app.db
+      .update(products)
+      .set({ suppressed: 1 })
+      .where(eq(products.id, insertProduct('Brus')))
+      .run();
+    const group = insertProduct('Chips');
+    app.db.update(products).set({ suppressed: 1 }).where(eq(products.id, group)).run();
+    const variant = insertProduct('Chips salt');
+    app.db.update(products).set({ parentId: group }).where(eq(products.id, variant)).run();
+    const listId = insertOpenList();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/shopping-lists/${listId}/proposals`,
+      headers: { cookie },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json().items.map((i: { name: string }) => i.name)).toEqual(['Nøtter']);
+  });
+});

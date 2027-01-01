@@ -9,7 +9,9 @@ import { ExtractionError } from '../lib/errors.ts';
 import { buildMatchRequest, parseMatches, type MatchResult } from '../llm/matchProducts.ts';
 import type { LlmClient } from '../llm/LlmClient.ts';
 
-const MAX_KNOWN_PRODUCTS = 1000;
+/** High enough that a household's whole catalogue is sent: a product left off the list cannot be
+ * named by the model, which then creates a duplicate of it. */
+const MAX_KNOWN_PRODUCTS = 3000;
 const MATCH_BATCH_SIZE = 20;
 
 function chunk<T>(items: readonly T[], size: number): T[][] {
@@ -56,6 +58,8 @@ function loadKnownProductNames(db: AppDatabase): string[] {
 /**
  * Matches every unmatched `item` line on the receipt to a canonical product per ADR-0004 and
  * architecture.md 7.5: alias lookup first, one LLM call for the rest, applied in one transaction.
+ * The household can correct things while the call is in flight, so the transaction reads aliases
+ * again and writes only lines that still have no product.
  * Safe to call again (rematch): only lines with `product_id IS NULL` are candidates.
  */
 export async function matchLines(deps: MatchLinesDeps): Promise<MatchLinesResult> {
@@ -133,11 +137,41 @@ export async function matchLines(deps: MatchLinesDeps): Promise<MatchLinesResult
   const now = new Date().toISOString();
   const matchedKeys = new Set<string>();
 
+  /** Lines the household has not given a product, or turned into something else, meanwhile. */
+  const stillUnmatched = (lineId: number) =>
+    and(eq(receiptLines.id, lineId), eq(receiptLines.kind, 'item'), isNull(receiptLines.productId));
+
   sqlite.transaction(() => {
+    const openKeys = new Set<string>();
+    for (const [key, lineIds] of unmatchedLineIdsByKey) {
+      const openIds = lineIds.filter((lineId) =>
+        db.select().from(receiptLines).where(stillUnmatched(lineId)).get(),
+      );
+      if (openIds.length === 0) {
+        continue;
+      }
+      const alias = db
+        .select()
+        .from(productAliases)
+        .where(eq(productAliases.aliasNormalized, key))
+        .get();
+      if (!alias) {
+        openKeys.add(key);
+        continue;
+      }
+      for (const lineId of openIds) {
+        db.update(receiptLines)
+          .set({ productId: alias.productId, matchSource: 'alias' })
+          .where(stillUnmatched(lineId))
+          .run();
+        matchedByAlias += 1;
+      }
+    }
+
     for (const match of matches) {
       const key = normalizeText(match.text);
       const lineIds = unmatchedLineIdsByKey.get(key);
-      if (!lineIds || matchedKeys.has(key)) {
+      if (!lineIds || !openKeys.has(key) || matchedKeys.has(key)) {
         continue;
       }
 
@@ -192,14 +226,18 @@ export async function matchLines(deps: MatchLinesDeps): Promise<MatchLinesResult
       for (const lineId of lineIds) {
         db.update(receiptLines)
           .set({ productId, matchSource: 'llm' })
-          .where(eq(receiptLines.id, lineId))
+          .where(stillUnmatched(lineId))
           .run();
       }
       matchedKeys.add(key);
     }
   })();
 
-  const unmatched = distinctUnmatchedKeys.filter((key) => !matchedKeys.has(key));
+  const unmatched = distinctUnmatchedKeys.filter((key) =>
+    unmatchedLineIdsByKey
+      .get(key)!
+      .some((lineId) => db.select().from(receiptLines).where(stillUnmatched(lineId)).get()),
+  );
   let warnings: MatchLinesWarning[] = [];
   if (anyBatchFailed) {
     warnings = ['MATCHING_FAILED'];

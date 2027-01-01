@@ -359,7 +359,7 @@ Definitions:
 - `suppressed = 1` means "never suggest this product"; it still counts in history.
 - Only lines with `kind = 'item'` are matched to products and counted in statistics.
   Discounts, deposits ("pant") and other lines are kept for the total check and for display.
-- `warnings_json` is a JSON array of codes from the set `TOTAL_MISMATCH`, `MISSING_DATE`, `MISSING_STORE`, `FUTURE_DATE`, `UNMATCHED_LINES`, `MATCHING_FAILED`, `POSSIBLE_DUPLICATE`.
+- `warnings_json` is a JSON array of codes from the set `TOTAL_MISMATCH`, `MISSING_DATE`, `MISSING_STORE`, `FUTURE_DATE`, `OLD_DATE`, `UNMATCHED_LINES`, `MATCHING_FAILED`, `POSSIBLE_DUPLICATE`.
   `possible_duplicate_of` points at the receipt a `POSSIBLE_DUPLICATE` warning refers to.
   The pointer is the warning: an API response leaves `POSSIBLE_DUPLICATE` out when `possible_duplicate_of` is null, because the column is `ON DELETE SET NULL` and deleting the other receipt — what the household does when the warning is right — would otherwise leave a warning naming nothing.
   `DELETE /api/receipts/:id` also clears the code from the rows that pointed at the deleted receipt, so the stored state matches what is served (T41).
@@ -374,7 +374,7 @@ Definitions:
   A parent is an ordinary product and may have receipt lines of its own.
   `foldHistories` (`src/server/domain/productGroups.ts`) sums children's purchases into the parent's `ProductHistory` before the suggestion engine, refresh, dismissals or the AI proposal context see it; a receipt, its lines, aliases and `ProductDetail.purchases` always keep the variant.
   A parent's summary stats (`timesBought`, `lastBought`, `medianIntervalDays` on `Product`, in the products list and `topProducts`) are the group's folded total, not the parent's own lines, so the group ranks by its combined habit instead of under its own variants and a habit is not counted twice; a child keeps its own summary stats (T40 review F2).
-  Grouping and ungrouping happen only through `POST`/`DELETE /api/products/:id/parent` and `POST /api/product-groups`, never automatically; deleting a parent (through merge) sets its children's `parent_id` back to null.
+  Grouping and ungrouping happen only through `POST`/`DELETE /api/products/:id/parent` and `POST /api/product-groups`, never automatically; merging a parent into another product moves its children there (section 7.6).
 - `PRODUCT_CATEGORIES` is the fixed list: `Frukt og grønt`, `Meieri`, `Kjøtt og fisk`, `Brød og bakevarer`, `Tørrvarer`, `Frossen`, `Drikke`, `Snacks`, `Husholdning`, `Hygiene`, `Annet`.
 - Migrations run with `foreign_keys` off and `PRAGMA foreign_key_check` after, because drizzle's SQLite table recreates would otherwise cascade-delete child rows.
 
@@ -462,10 +462,10 @@ Failure handling:
 
 ### 7.4 Applying the extraction (`domain/extraction.ts`)
 
-Pure function `applyExtraction(result, scanDate)` returning receipt fields, lines and warnings:
+Pure function `applyExtraction(result, scanDate, uploadDate)` returning receipt fields, lines and warnings:
 
 - Convert every NOK amount to øre with `Math.round(x * 100)`.
-- `purchasedAt` null → use `scanDate`, add `MISSING_DATE`; later than `scanDate` → keep, add `FUTURE_DATE`.
+- `purchasedAt` null → use `scanDate`, add `MISSING_DATE`; later than `scanDate` → keep, add `FUTURE_DATE`; more than 180 days before `uploadDate` → keep, add `OLD_DATE`, since a date that old is usually a misread year.
 - `storeName` null → add `MISSING_STORE`.
 - `lineSum` is the sum of `totalPrice` over lines with `kind` `item`, `discount` or `deposit`; `other` lines are excluded.
 - `total` null → set `total_ore` to `lineSum`, add `TOTAL_MISMATCH`.
@@ -486,7 +486,7 @@ A long receipt split over two photos is not detected; the halves have different 
    Hit → set `product_id`, `match_source = 'alias'`.
 2. Collect distinct unmatched keys.
    If none, matching is complete.
-3. Otherwise the distinct unmatched texts are split into batches of at most 20, one Kimi call per batch with the `matchProducts` prompt: input is that batch's texts and the list of known product names (non-suppressed, ordered by purchase count descending, at most 1 000), plus `PRODUCT_CATEGORIES`; `maxTokens` is 150 per text in the batch plus 200.
+3. Otherwise the distinct unmatched texts are split into batches of at most 20, one Kimi call per batch with the `matchProducts` prompt: input is that batch's texts and the list of known product names (non-suppressed, ordered by purchase count descending, at most 3 000; the cap only guards the request size and has to stay above the household's catalogue, because a product left out cannot be named by the model and comes back as a duplicate), plus `PRODUCT_CATEGORIES`; `maxTokens` is 150 per text in the batch plus 200.
    Output, validated with zod:
 
 ```json
@@ -498,14 +498,17 @@ A long receipt split over two photos is not detected; the halves have different 
 }
 ```
 
-4. Apply each match in a transaction:
+4. Apply each match in a transaction.
+   The household can correct things while the call is in flight, so the transaction first reads the aliases again: a text that has one by now takes it (`match_source = 'alias'`) and the model's answer for it is ignored.
+   Only lines that still have `product_id IS NULL` are written, and a text with none left is skipped.
+   For the rest:
    - `existingProduct` non-null and `normalizeText(existingProduct)` equals a product `name_normalized` → link that product.
    - Otherwise `normalizeText(newProductName)` equals an existing product → link it.
    - Otherwise create the product with `name = newProductName.trim()` and the category (must be in `PRODUCT_CATEGORIES`, else `Annet`).
    - Insert the alias `key → product_id` with `source = 'llm'`.
    - Set `match_source = 'llm'` on the lines.
 5. Texts the LLM did not return keep `product_id = null`; add `UNMATCHED_LINES`.
-6. An answer cut off at the token budget (`finishReason: 'length'`) counts as a failed batch, the same as a call that errors outright: its texts stay unmatched, the other batches' matches are kept, and the receipt still becomes `done` with `MATCHING_FAILED`; `POST /api/receipts/:id/rematch` re-runs steps 1–5 for lines with `product_id IS NULL`.
+6. An answer cut off at the token budget (`finishReason: 'length'`) counts as a failed batch, the same as a call that errors outright: its texts stay unmatched, the other batches' matches are kept, and the receipt still becomes `done` with `MATCHING_FAILED`; `POST /api/receipts/:id/rematch` re-runs steps 1–5 for lines with `product_id IS NULL`, and answers `409` unless the receipt is `done`.
 
 Naming guidance in the prompt: Norwegian, singular, generic but specific enough to be useful on a shopping list ("Lettmelk 1 l", "Banan", "Grovbrød", "Kaffe filtermalt 250 g"), brand only when it distinguishes what to buy.
 A parent product (T40, ADR-0019) is an ordinary row among the known product names, so a line whose text is the bare group name ("SKYR MINI") matches the parent directly, with no change to this algorithm.
@@ -514,7 +517,7 @@ A parent product (T40, ADR-0019) is an ordinary row among the known product name
 
 - `PATCH /api/receipt-lines/:id` with `{ productId }` or `{ newProductName, category? }` sets `product_id`, `match_source = 'user'`, and upserts the alias `normalizeText(raw_text) → product_id` with `source = 'user'`, replacing any LLM alias.
 - `PATCH /api/receipt-lines/:id` with `{ totalOre?, quantity?, unitPriceOre?, kind? }` (T29) corrects what the model got wrong on a line, and `DELETE /api/receipt-lines/:id` removes a line entirely; both recompute `TOTAL_MISMATCH` and `UNMATCHED_LINES` in the same transaction, only when the receipt is `done`.
-- `POST /api/products/:id/merge { intoProductId }` moves all lines and aliases from the source to the target, adds the source name as an alias of the target, and deletes the source.
+- `POST /api/products/:id/merge { intoProductId }` moves all lines, aliases, shopping list items and dismissals from the source to the target, adds the source name as an alias of the target, and deletes the source. The source's variants move to the target, or to the target's parent when the target is itself a variant; a target that was a variant of the source loses its parent.
 - `PATCH /api/products/:id` renames (uniqueness on `name_normalized`), sets category, or toggles `suppressed`.
 
 ### 7.7 Proposal call (ADR-0016, ADR-0017)
@@ -551,6 +554,7 @@ Expected output, one JSON object:
 ```
 
 `runProposal(llm, context)` (`src/server/llm/proposeList.ts`) parses this with zod, then: a `productId` that resolves to a child whose parent is `onList`, `dismissed` or `rejected` is filtered like the parent would be; a `productId` that resolves to a child otherwise is rewritten to the parent's id, so the list always gets the group (T40); drops an item whose `productId` is not in the context or whose `category` is not in `PRODUCT_CATEGORIES` (one `warn` log naming the count, never the text), de-duplicates by normalised name, filters out anything `onList`, `dismissed`, `rejected` or bought today or yesterday (the same rule as the engine's step 3, T36) as a defence against the model ignoring the prompt's own rule, and returns at most 15 items.
+Suppressed products are not in the context, so the model can return one as a new item; anything whose normalised name is a suppressed product's, or a variant's in a suppressed group, is dropped too.
 `OpenAiCompatibleClient`'s `stageFor` maps the `propose` purpose to a new `ExtractionStage` value, `'proposal'`; a failure surfaces as an `AppError` with the Norwegian message "Kunne ikke lage forslag, prøv igjen".
 
 ## 8. Suggestion engine (`domain/suggestions.ts`, ADR-0008)
@@ -596,6 +600,8 @@ Eggs bought 08-20, 08-27, 09-03 → `daysSinceLast 1` → skipped, bought yester
 A household whose whole history is milk bought 08-17 (2), 08-20 (2), 08-24 (2) and 08-27 (2) → `requiredWeeks 2`, purchase weeks 34 and 35 with weekly sums 4 and 4, `daysSinceLast 8` → suggested with `quantityText 4 stk`.
 
 This engine fills every new list and stays the deterministic baseline; it cannot know season, calendar events or variation, which is what `Foreslå med AI` (section 7.7, ADR-0016) adds on top, explicitly and only when the user asks for it.
+
+The routes pass the histories through `dropFuturePurchases` first: a purchase dated after `today` is a misread receipt and does not count as the last time something was bought.
 
 ## 9. API contract
 
@@ -680,9 +686,9 @@ type ShoppingListProposal = {
 | `GET /api/receipts?limit=50&offset=0` | — | `200 ReceiptSummary[]` | Ordered by the receipt's own date, newest first: `purchased_at`, falling back to the upload date while the receipt has none, with `id` breaking ties. Offset pagination, because the id no longer says where the next page starts. |
 | `GET /api/receipts/:id` | — | `200 ReceiptDetail` | Client polls this every 2 s while `pending` or `processing`. |
 | `GET /api/receipts/:id/image` | — | `200 image/jpeg` | `Cache-Control: private, max-age=86400`. |
-| `PATCH /api/receipts/:id` | `{ storeName?, purchasedAt?, totalOre?, reviewed?, shoppingListId? }` | `200 ReceiptDetail` | `reviewed: true` sets `reviewedAt`. Recomputes `TOTAL_MISMATCH` and `POSSIBLE_DUPLICATE`; when `storeName` is patched, `MISSING_STORE` is set only if it is null; when `purchasedAt` is patched, `MISSING_DATE` is removed and `FUTURE_DATE` is set only if the date is after `todayInOslo()`. Only when `done`. `shoppingListId` links or unlinks the receipt by hand (`null` unlinks); `404 Handlelisten finnes ikke` for an unknown list id (T39). |
+| `PATCH /api/receipts/:id` | `{ storeName?, purchasedAt?, totalOre?, reviewed?, shoppingListId? }` | `200 ReceiptDetail` | `reviewed: true` sets `reviewedAt`. Recomputes `TOTAL_MISMATCH` and `POSSIBLE_DUPLICATE`; when `storeName` is patched, `MISSING_STORE` is set only if it is null; when `purchasedAt` is patched, `MISSING_DATE` is removed, `FUTURE_DATE` is set only if the date is after `todayInOslo()`, and `OLD_DATE` only if it is more than 180 days before the upload date. Only when `done`. `shoppingListId` links or unlinks the receipt by hand (`null` unlinks); `404 Handlelisten finnes ikke` for an unknown list id (T39). |
 | `POST /api/receipts/:id/scan` | — | `202 ReceiptSummary` | Only when `uploaded` or `failed`, else `409`. |
-| `POST /api/receipts/:id/rematch` | — | `200 ReceiptDetail` | Runs matching for unmatched lines synchronously; may call Kimi. |
+| `POST /api/receipts/:id/rematch` | — | `200 ReceiptDetail` | Runs matching for unmatched lines synchronously; may call Kimi. Only when `done`, else `409`. |
 | `DELETE /api/receipts/:id` | — | `204` | Cascades lines and image. Removes `POSSIBLE_DUPLICATE` from the `warnings_json` of every receipt pointing at this one, in the same transaction and before the delete, since `ON DELETE SET NULL` would otherwise make those rows unfindable (T41). |
 | `PATCH /api/receipt-lines/:id` | `{ productId }`, `{ newProductName, category? }` or `{ totalOre?, quantity?, unitPriceOre?, kind? }` (at least one field) | `200 ReceiptLine` | The product bodies upsert a user alias and remove `UNMATCHED_LINES` from the receipt when no item line has `product_id IS NULL`; `MATCHING_FAILED` is left alone. The fields body recomputes both `TOTAL_MISMATCH` and `UNMATCHED_LINES` the same way, leaves every other warning alone, and is only accepted when the receipt is `done` (else `409`); `totalOre` must be at most 0 for a `discount` and at least 0 otherwise, checked against the resulting kind; changing `kind` away from `item` clears `product_id` and `match_source`, changing it to `item` leaves `product_id` null. |
 | `DELETE /api/receipt-lines/:id` | — | `204` | Only when the receipt is `done`, else `409`. `line_no` of the remaining lines is left as is. Recomputes `TOTAL_MISMATCH` and `UNMATCHED_LINES` the same way the fields `PATCH` does. |
@@ -690,7 +696,7 @@ type ShoppingListProposal = {
 | `GET /api/products/:id` | — | `200 ProductDetail` | `parent`/`variants`/`groupStats` T40; `groupStats` is `null` unless the product is a parent. Unlike the products list and `topProducts`, `ProductDetail`'s own top-level `timesBought`/`lastBought`/`medianIntervalDays` stay the product's own lines even for a parent — `groupStats` carries the folded total instead, so a parent's page can show both (T40 review F2). |
 | `POST /api/products` | `{ name, category? }` | `201 Product` | `409` on duplicate normalized name. |
 | `PATCH /api/products/:id` | `{ name?, category?, suppressed? }` | `200 Product` | |
-| `POST /api/products/:id/merge` | `{ intoProductId }` | `200 Product` | Returns the target. `400` when ids are equal. Deleting a parent this way (the only delete path for a product with children) sets its former children's `parentId` to `null` (T40). |
+| `POST /api/products/:id/merge` | `{ intoProductId }` | `200 Product` | Returns the target. `400` when ids are equal. Variants, shopping list items and dismissals follow to the target (section 7.6). |
 | `DELETE /api/product-aliases/:id` | — | `204` | Lines keep their product; only future matching changes. |
 | `POST /api/products/:id/parent` | `{ parentId }` | `200 Product` | Attaches; returns the child. `400` when `parentId === id`; `404` when either product is missing; `409 Produktet er allerede en varegruppe` when the product itself has children; `409 Varegruppen kan ikke ligge i en annen gruppe` when the target already has a parent — depth stays exactly one. T40. |
 | `DELETE /api/products/:id/parent` | — | `204` | Detaches. `404` when the product has no parent. T40. |

@@ -115,3 +115,24 @@ describe('GET /api/suggestions', () => {
     expect(response.json()[0].quantityText).toMatch(/^(6 stk|0,5 kg)$/);
   });
 });
+
+describe('GET /api/suggestions with a future-dated receipt (T51)', () => {
+  it('measures "last bought" from receipts dated today or earlier', async () => {
+    app = createTestApp({ now: () => new Date(NOW) });
+    const cookie = await loginCookie(app);
+    const productId = insertProduct('Lettmelk 1 l');
+    for (const date of ['2026-08-14', '2026-08-21', '2026-08-28', '2026-12-01']) {
+      insertLine(insertReceipt(date), productId);
+    }
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/suggestions',
+      headers: { cookie },
+    });
+
+    expect(response.json()).toEqual([
+      expect.objectContaining({ reason: 'Kjøpes ca. hver 7. dag, sist for 7 dager siden' }),
+    ]);
+  });
+});

@@ -79,7 +79,11 @@ async function processReceipt(deps: ReceiptProcessorDeps, receiptId: number): Pr
     }
     const extraction = await runExtraction(llm, image.bytes, receiptId);
     const scanDate = todayInOslo(now());
-    const applied = applyExtraction(extraction.result, scanDate);
+    const applied = applyExtraction(
+      extraction.result,
+      scanDate,
+      todayInOslo(new Date(before.createdAt)),
+    );
 
     const warnings = [...applied.warnings];
     const duplicateOf = findPossibleDuplicate(

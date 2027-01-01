@@ -334,3 +334,18 @@ describe('runProposal', () => {
     expect(result.items.map((item) => item.index)).toEqual(Array.from({ length: 15 }, (_, i) => i));
   });
 });
+
+describe('runProposal — suppressed products (T51)', () => {
+  it('drops a new item whose normalised name is a suppressed product', async () => {
+    const llm = new FakeLlmClient([
+      completion([
+        { ...validItem, productId: null, name: 'Energi-drikk', category: 'Drikke' },
+        { ...validItem, productId: null, name: 'Appelsin', category: 'Frukt og grønt' },
+      ]),
+    ]);
+
+    const result = await runProposal(llm, context(), 9, undefined, ['Energi drikk']);
+
+    expect(result.items.map((item) => item.name)).toEqual(['Appelsin']);
+  });
+});

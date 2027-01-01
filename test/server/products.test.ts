@@ -596,7 +596,7 @@ describe('POST /api/products/:id/merge', () => {
     );
   });
 
-  it('merging away a parent leaves its children ungrouped (T40)', async () => {
+  it('merging away a parent moves its children to the target (T51)', async () => {
     app = createTestApp();
     cookie = await loginCookie(app);
     const parent = insertProduct('Skyr mini');
@@ -611,9 +611,9 @@ describe('POST /api/products/:id/merge', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(
-      app.db.select().from(products).where(eq(products.id, jordbaer)).get()?.parentId,
-    ).toBeNull();
+    expect(app.db.select().from(products).where(eq(products.id, jordbaer)).get()?.parentId).toBe(
+      otherParent,
+    );
   });
 });
 

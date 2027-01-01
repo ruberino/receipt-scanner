@@ -2,7 +2,15 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase, type OpenedDatabase } from '../../../src/server/db/client.ts';
 import { runMigrations } from '../../../src/server/db/migrate.ts';
-import { productAliases, products, receiptLines, receipts } from '../../../src/server/db/schema.ts';
+import {
+  productAliases,
+  products,
+  receiptLines,
+  receipts,
+  shoppingListDismissals,
+  shoppingListItems,
+  shoppingLists,
+} from '../../../src/server/db/schema.ts';
 import { mergeProducts } from '../../../src/server/domain/merge.ts';
 import { NotFoundError, ValidationError } from '../../../src/server/lib/errors.ts';
 import { normalizeText } from '../../../src/shared/normalize.ts';
@@ -155,5 +163,98 @@ describe('mergeProducts', () => {
       .where(eq(productAliases.aliasNormalized, 'COOP LETTMELK'))
       .get();
     expect(alias?.productId).toBe(target);
+  });
+});
+
+describe('mergeProducts — groups, lists and dismissals (T51)', () => {
+  const parentOf = (id: number) =>
+    opened.db.select().from(products).where(eq(products.id, id)).get()?.parentId;
+
+  function insertList(): number {
+    return opened.db
+      .insert(shoppingLists)
+      .values({ weekStart: '2026-08-31', status: 'open', createdAt: NOW })
+      .returning()
+      .get().id;
+  }
+
+  function dismiss(listId: number, productId: number): void {
+    opened.db.insert(shoppingListDismissals).values({ listId, productId, createdAt: NOW }).run();
+  }
+
+  it('moves the variants of a merged parent to the target', () => {
+    opened = createDb();
+    const source = insertProduct('Skyr');
+    const variant = insertProduct('Skyr banan', { parentId: source });
+    const target = insertProduct('Skyr mini');
+
+    mergeProducts(opened.sqlite, opened.db, source, target);
+
+    expect(parentOf(variant)).toBe(target);
+  });
+
+  it("moves the variants to the target's parent when the target is itself a variant", () => {
+    opened = createDb();
+    const source = insertProduct('Skyr');
+    const variant = insertProduct('Skyr banan', { parentId: source });
+    const group = insertProduct('Yoghurt');
+    const target = insertProduct('Yoghurt naturell', { parentId: group });
+
+    mergeProducts(opened.sqlite, opened.db, source, target);
+
+    expect(parentOf(variant)).toBe(group);
+    expect(parentOf(target)).toBe(group);
+  });
+
+  it('makes the target the parent when it was a variant of the source', () => {
+    opened = createDb();
+    const source = insertProduct('Skyr');
+    const target = insertProduct('Skyr vanilje', { parentId: source });
+    const sibling = insertProduct('Skyr banan', { parentId: source });
+
+    const result = mergeProducts(opened.sqlite, opened.db, source, target);
+
+    expect(result.parentId).toBeNull();
+    expect(parentOf(sibling)).toBe(target);
+  });
+
+  it('moves shopping list items to the target', () => {
+    opened = createDb();
+    const source = insertProduct('COOP Lettmelk');
+    const target = insertProduct('TINE Lettmelk');
+    opened.db
+      .insert(shoppingListItems)
+      .values({
+        listId: insertList(),
+        productId: source,
+        name: 'COOP Lettmelk',
+        source: 'suggested',
+        position: 1,
+        createdAt: NOW,
+      })
+      .run();
+
+    mergeProducts(opened.sqlite, opened.db, source, target);
+
+    expect(opened.db.select().from(shoppingListItems).get()?.productId).toBe(target);
+  });
+
+  it('moves dismissals to the target without colliding with one it already has', () => {
+    opened = createDb();
+    const source = insertProduct('COOP Lettmelk');
+    const target = insertProduct('TINE Lettmelk');
+    const both = insertList();
+    const sourceOnly = insertList();
+    dismiss(both, source);
+    dismiss(both, target);
+    dismiss(sourceOnly, source);
+
+    mergeProducts(opened.sqlite, opened.db, source, target);
+
+    const rows = opened.db.select().from(shoppingListDismissals).all();
+    expect(rows.map((row) => [row.listId, row.productId])).toEqual([
+      [both, target],
+      [sourceOnly, target],
+    ]);
   });
 });

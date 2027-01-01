@@ -2,11 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import { desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { patchReceiptSchema } from '../../shared/schemas.ts';
-import { diffDays, todayInOslo } from '../../shared/dates.ts';
+import { todayInOslo } from '../../shared/dates.ts';
 import type { AppDatabase } from '../db/client.ts';
 import { isUniqueViolation } from '../db/client.ts';
 import { products, receiptImages, receiptLines, receipts, shoppingLists } from '../db/schema.ts';
-import { findPossibleDuplicate } from '../domain/extraction.ts';
+import { findPossibleDuplicate, dateWarnings } from '../domain/extraction.ts';
 import { matchLines, type MatchLinesWarning } from '../domain/matching.ts';
 import { computeLineSum, TOTAL_MATCH_TOLERANCE_ORE } from '../domain/receiptWarnings.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.ts';
@@ -259,11 +259,11 @@ export default async function receiptsRoutes(
     }
 
     if (body.purchasedAt !== undefined) {
-      warnings = warnings.filter((w) => w !== 'MISSING_DATE' && w !== 'FUTURE_DATE');
-      const scanDate = todayInOslo(options.now());
-      if (diffDays(scanDate, body.purchasedAt) > 0) {
-        warnings.push('FUTURE_DATE');
-      }
+      warnings = warnings.filter(
+        (w) => w !== 'MISSING_DATE' && w !== 'FUTURE_DATE' && w !== 'OLD_DATE',
+      );
+      const uploadDate = todayInOslo(new Date(receipt.createdAt));
+      warnings.push(...dateWarnings(body.purchasedAt, todayInOslo(options.now()), uploadDate));
     }
 
     if (recomputeChecks) {
@@ -381,6 +381,9 @@ export default async function receiptsRoutes(
     const receipt = app.db.select().from(receipts).where(eq(receipts.id, params.id)).get();
     if (!receipt) {
       throw new NotFoundError();
+    }
+    if (receipt.status !== 'done') {
+      throw new ConflictError('Kvitteringen er ikke ferdig behandlet');
     }
 
     const matched = await matchLines({
