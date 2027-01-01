@@ -176,4 +176,73 @@ describe('ProductPicker', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Kvitteringen er ikke ferdig behandlet');
     expect(input).toHaveValue('Lettmelk 1 l');
   });
+
+  function type(value: string) {
+    const input = screen.getByRole('combobox');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value } });
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    return input;
+  }
+
+  it('creates the typed name on Enter rather than picking a substring match (T52)', () => {
+    mockSearchResults([product(1, 'Brunost')]);
+    renderPicker();
+
+    fireEvent.keyDown(type('Ost'), { key: 'Enter' });
+
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(mutate).toHaveBeenCalledWith({ lineId: 1, newProductName: 'Ost' }, expect.anything());
+  });
+
+  it('picks the exact normalized match on Enter, wherever it is in the results (T52)', () => {
+    mockSearchResults([product(1, 'Brunost'), product(2, 'Ost')]);
+    renderPicker();
+
+    fireEvent.keyDown(type('ost '), { key: 'Enter' });
+
+    expect(mutate).toHaveBeenCalledWith({ lineId: 1, productId: 2 }, expect.anything());
+  });
+
+  it('does not change the line on Enter in a field holding the current product (T52)', () => {
+    mockSearchResults([product(9, 'Lettmelk 1 l laktosefri'), product(1, 'Lettmelk 1 l')]);
+    renderPicker({ id: 1, name: 'Lettmelk 1 l' });
+    const input = screen.getByRole('combobox');
+
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('ranks the exact match first, then prefix matches, then the rest in order (T52)', () => {
+    mockSearchResults([
+      product(1, 'Brunost'),
+      product(2, 'Ostepop'),
+      product(3, 'Gulost'),
+      product(4, 'Ost'),
+    ]);
+    renderPicker();
+
+    type('ost');
+
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Ost',
+      'Ostepop',
+      'Brunost',
+      'Gulost',
+    ]);
+  });
+
+  it('shows at most 20 results and asks for more text (T52)', () => {
+    mockSearchResults(Array.from({ length: 25 }, (_, i) => product(i + 1, `Vare ${i + 1}`)));
+    renderPicker();
+
+    type('Vare');
+
+    expect(screen.getAllByRole('button', { name: /^Vare / })).toHaveLength(20);
+    expect(screen.getByText('Flere treff, skriv mer')).toBeInTheDocument();
+  });
 });

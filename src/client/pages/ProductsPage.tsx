@@ -8,6 +8,7 @@ import { useCreateProductGroup, useGroupCandidates, useProducts } from '../api/q
 import { useToast } from '../components/Toast.tsx';
 
 const DEBOUNCE_MS = 200;
+const PAGE_SIZE = 100;
 const DISMISSED_CANDIDATES_KEY = 'kvitteringer:dismissed-group-candidates';
 
 function timesBoughtLabel(count: number): string {
@@ -175,11 +176,14 @@ function GroupCandidatesSection({ allProducts }: { allProducts: Product[] }) {
 export default function ProductsPage() {
   const [query, setQuery] = useState('');
   const [includeSuppressed, setIncludeSuppressed] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const debouncedQuery = useDebouncedValue(query, DEBOUNCE_MS);
   // Unfiltered, for the candidates block and for naming a variant's parent when the parent itself
   // is filtered out of `data` by the search text (T40, ADR-0019).
   const { data: allProducts } = useProducts();
   const { data, isPending, isError } = useProducts({ q: debouncedQuery, includeSuppressed });
+  const idsInResult = new Set((data ?? []).map((product) => product.id));
+  const namesById = new Map((allProducts ?? []).map((product) => [product.id, product.name]));
 
   return (
     <div className="page">
@@ -195,7 +199,10 @@ export default function ProductsPage() {
           id="product-search"
           type="text"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
           placeholder="Søk etter vare …"
           className="field"
         />
@@ -203,7 +210,10 @@ export default function ProductsPage() {
           <input
             type="checkbox"
             checked={includeSuppressed}
-            onChange={(event) => setIncludeSuppressed(event.target.checked)}
+            onChange={(event) => {
+              setIncludeSuppressed(event.target.checked);
+              setVisibleCount(PAGE_SIZE);
+            }}
           />
           Vis skjulte
         </label>
@@ -216,17 +226,13 @@ export default function ProductsPage() {
       )}
       {!isPending && !isError && data.length > 0 && (
         <ul className="flex flex-col">
-          {data.map((product) => {
+          {data.slice(0, visibleCount).map((product) => {
             // The server places every child right after its parent, as one block, when both are
             // in the result (T40); a sibling further down that block is still indented, so "both
             // present" is a set membership check, not "is the row right above me my parent".
-            const indented =
-              product.parentId !== null && data.some((other) => other.id === product.parentId);
+            const indented = product.parentId !== null && idsInResult.has(product.parentId);
             const parentName =
-              product.parentId !== null
-                ? ((allProducts ?? []).find((candidate) => candidate.id === product.parentId)
-                    ?.name ?? null)
-                : null;
+              product.parentId !== null ? (namesById.get(product.parentId) ?? null) : null;
             return (
               <ProductRow
                 key={product.id}
@@ -237,6 +243,15 @@ export default function ProductsPage() {
             );
           })}
         </ul>
+      )}
+      {!isPending && !isError && data.length > visibleCount && (
+        <button
+          type="button"
+          onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+          className="btn btn-secondary"
+        >
+          Vis flere
+        </button>
       )}
     </div>
   );

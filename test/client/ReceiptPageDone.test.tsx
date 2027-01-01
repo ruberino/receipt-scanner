@@ -454,6 +454,17 @@ describe('ReceiptPage — done state', () => {
       expect(updateMutate).toHaveBeenCalledWith({ shoppingListId: 5 }, expect.anything());
     });
 
+    it("includes the receipt's own list when it is older than the recent ones (T52)", () => {
+      mockReceipt(
+        baseReceipt({ shoppingListId: 2, shoppingList: { id: 2, weekStart: '2026-06-01' } }),
+      );
+      renderReceiptPage();
+
+      const select = screen.getByLabelText('Handleliste') as HTMLSelectElement;
+      expect(select).toHaveValue('2');
+      expect(screen.getByRole('option', { name: 'Uke 23' })).toBeInTheDocument();
+    });
+
     it('unlinks the receipt by selecting "Ingen"', async () => {
       mockReceipt(
         baseReceipt({ shoppingListId: 5, shoppingList: { id: 5, weekStart: '2026-08-31' } }),
