@@ -111,6 +111,20 @@ NGROK_DOMAIN=your-name.ngrok-free.app
 The address is reachable by anyone, so use a strong `APP_PASSWORD`.
 Removing the profile from `.env` does not stop a tunnel that is already running: run `docker compose --profile tunnel stop tunnel` first.
 
+### Fetch receipts automatically
+
+An optional service can fetch new receipts from Trumf (kiwi.no) and Oda every Sunday at 18:00, and on start when the last complete fetch is more than seven days old (ADR-0028).
+It runs only while the compose project runs, and nothing is installed on the host.
+
+1. Set `COMPOSE_PROFILES=fetch` in `.env`, or `COMPOSE_PROFILES=fetch,tunnel` to keep the public address too.
+2. Run `docker compose up -d --build`.
+3. Open <http://127.0.0.1:6080>. When a shop needs a login, the page shows the service's browser: log in to each shop in its tab. The fetch goes on by itself.
+
+The login is kept in the `fetcher` volume, so it is only needed again when the shop ends the session.
+`Hent nå` on the same page fetches at once, and `FETCH_SCHEDULE` changes the time (`sun 18:00`).
+The page answers on this machine only.
+A shop that shows a bot check is left alone, and the page says so.
+
 ### Restore drill
 
 Repeat this after any change to `start.sh` or `litestream.yml` (ADR-0011).

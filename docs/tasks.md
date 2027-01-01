@@ -1375,6 +1375,29 @@ Tests: red first for the twice-bought product, the new household, the weekly sta
 
 ---
 
+## T65 — Kvitteringene hentes av seg selv
+
+Goal: new receipts from Trumf and Oda reach the app every week without anything being done, from inside the compose project (ADR-0028).
+
+Files: `fetcher/`, `docker-compose.yml`, `.env.example`, `tsconfig.server.json`, `test/fetcher/`, `README.md`, `docs/architecture.md`, `docs/adr/0028-receipt-fetcher-service.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- The `fetcher` service starts only with the `fetch` profile, runs as a non-root user and gets `APP_PASSWORD` and `FETCH_SCHEDULE`, nothing else from `.env`.
+- It fetches Sundays 18:00 Europe/Oslo, and at start when the last complete fetch is more than seven days old.
+- A page on `127.0.0.1:6080` shows the last fetch and what came in, has `Hent nå`, and shows the browser only while a login is needed; the fetch goes on by itself, and the wait ends after five hours.
+- A `POST` or WebSocket with another `Host` or `Origin` is refused, and the page cannot be framed.
+- A shop that answers `403`, `429` or `5xx` is not asked again in the run, and waiting for a login asks a shop only when its tab has moved, at most 20 times.
+- A changed page or an unknown status is an error, never a complete run with nothing in it.
+- A shop with a bot check is stopped and named; a failure in one shop does not stop the other.
+- A session cookie survives a restart of the container.
+- The log holds no cookie, password, receipt content or page text.
+- The five checks pass in the container; no extraction eval (no prompt, model or LLM schema change).
+
+Tests: red first, in `test/fetcher/`, with made-up data.
+
+---
+
 ## T59 — Bruksloggen: hva virker, og hva irriterer
 
 Goal: after a few shopping trips the household can be told what works and what is annoying, without having done anything for it (ADR-0023).

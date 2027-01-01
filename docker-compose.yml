@@ -60,5 +60,21 @@ services:
       app:
         condition: service_healthy
 
+  # Fetches receipts from Trumf and Oda every week (ADR-0028). Off unless the `fetch` profile is on.
+  fetcher:
+    build: ./fetcher
+    profiles: [fetch]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - '127.0.0.1:6080:6080'
+    volumes:
+      - fetcher:/data
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      FETCH_SCHEDULE: ${FETCH_SCHEDULE:-sun 18:00}
+
 volumes:
   data:
+  fetcher:

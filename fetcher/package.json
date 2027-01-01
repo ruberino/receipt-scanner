@@ -1,0 +1,13 @@
+{
+  "name": "receipt-scanner-fetcher",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
+  }
+}

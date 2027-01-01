@@ -23,6 +23,8 @@
     "test/helpers",
     "test/shared",
     "test/eval",
+    "test/fetcher",
+    "fetcher/src",
     "eval",
     "drizzle.config.ts",
     "vite.config.ts",
