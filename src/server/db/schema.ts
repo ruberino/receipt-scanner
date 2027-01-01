@@ -32,9 +32,7 @@ export const receipts = sqliteTable(
       { onDelete: 'set null' },
     ),
     reviewedAt: text('reviewed_at'),
-    /** The list this receipt was bought for (T39, ADR-0018); set automatically by
-     * `findTripList` when the receipt reaches `done` or the list is completed, overridable on
-     * the receipt page. Several receipts can point at one list; a receipt at most one list. */
+    /** No longer written; the column keeps its old data (ADR-0018). */
     shoppingListId: integer('shopping_list_id').references(
       (): AnySQLiteColumn => shoppingLists.id,
       { onDelete: 'set null' },

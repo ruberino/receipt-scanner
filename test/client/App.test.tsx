@@ -75,8 +75,6 @@ describe('App', () => {
             possibleDuplicateOf: null,
             reviewedAt: null,
             createdAt: '2026-09-01T00:00:00.000Z',
-            shoppingListId: null,
-            shoppingList: null,
             imageUrl: '/api/receipts/42/image',
             lines: [],
           }),

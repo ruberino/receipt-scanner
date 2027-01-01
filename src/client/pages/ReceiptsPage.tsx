@@ -6,7 +6,6 @@ import type {
   Product,
   ReceiptSummary,
   ShoppingListSummary,
-  TripsStats,
 } from '../../shared/schemas.ts';
 import { formatOre } from '../../shared/money.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
@@ -84,15 +83,6 @@ function shoppingListStatusLabel(status: ShoppingListSummary['status']): string 
   return status === 'open' ? 'Åpen' : 'Fullført';
 }
 
-/** `12 av 14 kjøpt · 5 utenom` (T39); `null` when the list is `open` or has no linked receipt yet. */
-function tripCountsLabel(tripCounts: ShoppingListSummary['tripCounts']): string | null {
-  if (tripCounts === null) {
-    return null;
-  }
-  const bought = `${tripCounts.bought} av ${tripCounts.planned} kjøpt`;
-  return tripCounts.unplanned > 0 ? `${bought} · ${tripCounts.unplanned} utenom` : bought;
-}
-
 function MonthlyBarsSection({ months }: { months: MonthlyStats[] }) {
   const maxOre = Math.max(0, ...months.map((month) => month.totalOre));
 
@@ -143,7 +133,6 @@ function ShoppingListHistorySection({ lists }: { lists: ShoppingListSummary[] })
       <h3 className="eyebrow">Handlelistehistorikk</h3>
       <ul className="flex flex-col">
         {lists.map((list) => {
-          const tripLabel = tripCountsLabel(list.tripCounts);
           return (
             <li key={list.id}>
               <Link
@@ -151,7 +140,6 @@ function ShoppingListHistorySection({ lists }: { lists: ShoppingListSummary[] })
                 className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1"
               >
                 <span>{formatWeek(list.weekStart)}</span>
-                {tripLabel !== null && <span className="text-ink-muted">{tripLabel}</span>}
                 <span className="flex-shrink-0 text-ink-muted">
                   {list.itemCount} {list.itemCount === 1 ? 'vare' : 'varer'}
                 </span>
@@ -165,46 +153,6 @@ function ShoppingListHistorySection({ lists }: { lists: ShoppingListSummary[] })
   );
 }
 
-/** `Handleturer` (T39): completed lists, of which with a receipt, share of planned items bought,
- * and unplanned items per trip — the outcome side of both engines, next to `AI-forslag` below. */
-function TripsSection({ trips }: { trips: TripsStats }) {
-  const boughtShare =
-    trips.plannedItems > 0
-      ? `${Math.round((trips.boughtItems / trips.plannedItems) * 100)} %`
-      : '–';
-  const unplannedPerTrip =
-    trips.listsWithReceipt > 0
-      ? (trips.unplannedItems / trips.listsWithReceipt).toFixed(1).replace('.', ',')
-      : '0';
-
-  return (
-    <section className="stack">
-      <h3 className="eyebrow">Handleturer</h3>
-      <ul className="flex flex-col">
-        <li className="flex justify-between">
-          <span>Fullførte lister</span>
-          <span>{trips.completedLists}</span>
-        </li>
-        <li className="flex justify-between">
-          <span>Med kvittering</span>
-          <span>{trips.listsWithReceipt}</span>
-        </li>
-        <li className="flex justify-between">
-          <span>Andel planlagt kjøpt</span>
-          <span>{boughtShare}</span>
-        </li>
-        <li className="flex justify-between">
-          <span>Utenom lista per tur</span>
-          <span>{unplannedPerTrip}</span>
-        </li>
-      </ul>
-    </section>
-  );
-}
-
-/** `aiProposals` has been in the API since T37 but was not rendered anywhere until this task
- * (T39): the T37 acceptance criterion for the statistics section is closed here, with `bought`
- * (from the linked trip) added next to proposed and accepted. */
 function AiProposalsSection({ aiProposals }: { aiProposals: AiProposalsStats }) {
   return (
     <section className="stack">
@@ -221,10 +169,6 @@ function AiProposalsSection({ aiProposals }: { aiProposals: AiProposalsStats }) 
         <li className="flex justify-between">
           <span>Godtatte varer</span>
           <span>{aiProposals.acceptedItems}</span>
-        </li>
-        <li className="flex justify-between">
-          <span>Kjøpte varer</span>
-          <span>{aiProposals.boughtItems}</span>
         </li>
       </ul>
     </section>
@@ -257,7 +201,6 @@ function StatsAndHistory() {
             <>
               <MonthlyBarsSection months={stats.data.months} />
               <TopProductsSection products={stats.data.topProducts} />
-              <TripsSection trips={stats.data.trips} />
               <AiProposalsSection aiProposals={stats.data.aiProposals} />
             </>
           )}

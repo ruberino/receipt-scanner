@@ -32,8 +32,7 @@ export function formatDate(date: string): string {
   return DATE_FORMATTER.format(toUtcDate(date));
 }
 
-/** `formatShortDate('2026-09-03')` → `3. sep.`, no year, no relative wording (T39: the linked
- * receipt links on the shopping list detail page). */
+/** `formatShortDate('2026-09-03')` → `3. sep.`, no year, no relative wording. */
 export function formatShortDate(date: string): string {
   return SHORT_DATE_FORMATTER.format(toUtcDate(date));
 }

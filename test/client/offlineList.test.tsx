@@ -90,8 +90,6 @@ function answer(url: string, init?: RequestInit): Response {
       createdAt: '2026-09-06T00:00:00.000Z',
       completedAt: null,
       items: serverItems,
-      receipts: [],
-      trip: null,
     };
     return json(list);
   }

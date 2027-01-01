@@ -1292,6 +1292,22 @@ Tests: a new flavour and a compound find their group; each reason to leave a pro
 
 ---
 
+## T68 — Sammenligningen mellom handleliste og kvittering fjernes
+
+Goal: drop the comparison from T39: it did not feed the suggestions, which learn from the receipts directly (ADR-0018 withdrawn).
+
+Acceptance criteria:
+
+- A completed list shows its items, without a comparison or receipt links.
+- Completing a list, reading a receipt and importing one link nothing; `receipts.shopping_list_id` and its data stay, with no migration.
+- The API has no `trip`, `tripCounts`, `trips`, `boughtItems` or `shoppingListId`, and the pages show none of them.
+- How suggestions are made does not change.
+- The five checks pass in the container; no extraction eval (no prompt, model or LLM schema change).
+
+Tests: red first for a completed list with a receipt from the same day, and for completing a list.
+
+---
+
 ## T46 — Sjekkene kjører i Docker
 
 Goal: `lint`, `typecheck`, `test`, `build` and `format:check` run in a container built from the repository, the same way for both sessions and for CI — Ruben's standing rule that everything is built and run through Docker, and the answer to E3 and E6, where a check that never ran was read as a check that ran.

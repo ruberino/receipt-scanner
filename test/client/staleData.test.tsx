@@ -23,12 +23,10 @@ const receiptSummary = {
   reviewedAt: null,
   createdAt: '2026-09-01T00:00:00.000Z',
   updatedAt: '2026-09-01T00:00:00.000Z',
-  shoppingListId: null,
 };
 
 const receiptDetail = {
   ...receiptSummary,
-  shoppingList: null,
   imageUrl: '/api/receipts/1/image',
   hasImage: false,
   imported: false,
@@ -59,8 +57,6 @@ const doneList = {
   createdAt: '2026-09-06T00:00:00.000Z',
   completedAt: '2026-09-07T00:00:00.000Z',
   items: [],
-  receipts: [],
-  trip: null,
 };
 
 async function advance(ms = 0) {
@@ -173,7 +169,6 @@ describe('a loaded page when a refetch fails (T64)', () => {
           months: [],
           topProducts: [],
           aiProposals: { proposals: 0, proposed: 0, accepted: 0, byKind: [] },
-          trips: { trips: 0, planned: 0, bought: 0, unplanned: 0, aiAccepted: 0, aiBought: 0 },
         },
       ],
       [['shopping-lists', 'history'], []],
