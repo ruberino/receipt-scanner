@@ -1094,6 +1094,20 @@ Acceptance criteria:
 
 Tests: none — this is toolchain. The evidence is the pull request's output, timing and the deliberate-failure demonstration.
 
+## T48 — Dependencies to the newest stable release
+
+Goal: every dependency is pinned to the newest stable release that works (`docs/architecture.md` section 3), and the known vulnerabilities an update can remove are gone.
+
+Files: `package.json`, `package-lock.json`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- Every dependency is exact-pinned at the newest stable release, except `typescript` (5.9.x: `typescript-eslint` does not support TypeScript 7) and `@types/node` (22.x: the runtime is Node 22).
+- `npm audit` before and after is in the pull request, with what remains and why.
+- The five checks pass in the container, and the production image starts, answers `/api/health` and serves the login page.
+
+Tests: none new — the existing suite is the evidence.
+
 ## T49 — The API guard follows the matched route, and failed logins have a shared cap
 
 The guard compared the raw URL with `/api/`, while the router percent-decodes before matching.
