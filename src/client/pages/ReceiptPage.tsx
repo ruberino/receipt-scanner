@@ -441,6 +441,34 @@ function ShoppingListSelector({ receipt }: { receipt: ReceiptDetail }) {
   );
 }
 
+const REREAD_CONFIRM_TEXT =
+  'Lese kvitteringen på nytt? Linjene erstattes av den nye lesingen, også antall og priser du har rettet. Varevalg du har gjort selv beholdes der linjeteksten er den samme.';
+
+function RereadButton({ receiptId }: { receiptId: number }) {
+  const { showToast } = useToast();
+  const scan = useScanReceipt();
+
+  function handleReread() {
+    if (!window.confirm(REREAD_CONFIRM_TEXT)) {
+      return;
+    }
+    scan.mutate(receiptId, {
+      onError: (mutationError) => showToast(apiErrorMessage(mutationError)),
+    });
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleReread}
+      disabled={scan.isPending}
+      className="btn btn-secondary"
+    >
+      Les på nytt
+    </button>
+  );
+}
+
 const UNMATCHED_WARNINGS = new Set(['UNMATCHED_LINES', 'MATCHING_FAILED']);
 
 function ReceiptActions({ receipt }: { receipt: ReceiptDetail }) {
@@ -486,6 +514,7 @@ function ReceiptActions({ receipt }: { receipt: ReceiptDetail }) {
       >
         Ferdig
       </button>
+      {receipt.hasImage && <RereadButton receiptId={receipt.id} />}
       <DeleteReceiptButton receiptId={receipt.id} />
     </div>
   );
@@ -553,6 +582,11 @@ export default function ReceiptPage() {
         <ReceiptImageLink imageUrl={data.imageUrl} />
       </div>
       <div className="flex min-w-0 flex-col gap-8 md:w-1/2">
+        {data.errorMessage !== null && (
+          <p role="alert" className="text-danger">
+            Ny lesing feilet: {data.errorMessage}. De gamle linjene er beholdt.
+          </p>
+        )}
         <ReceiptHeader key={data.id} receipt={data} />
         <ShoppingListSelector receipt={data} />
         <ReceiptImageToggle imageUrl={data.imageUrl} />

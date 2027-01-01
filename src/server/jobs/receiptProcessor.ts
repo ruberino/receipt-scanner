@@ -6,9 +6,10 @@ import type { AppDatabase } from '../db/client.ts';
 import { receiptImages, receiptLines, receipts, shoppingLists } from '../db/schema.ts';
 import { applyExtraction, findPossibleDuplicate } from '../domain/extraction.ts';
 import { matchLines } from '../domain/matching.ts';
+import { keepHandEdits } from '../domain/reread.ts';
 import { findTripList, type TripListCandidate } from '../domain/tripLink.ts';
 import { ExtractionError, type ExtractionStage } from '../lib/errors.ts';
-import { runExtraction } from '../llm/extractReceipt.ts';
+import { runExtraction, type ExtractionResult } from '../llm/extractReceipt.ts';
 import type { LlmClient } from '../llm/LlmClient.ts';
 
 /** A bound on how far back to look for a candidate list, not the linking rule itself (that is
@@ -62,12 +63,15 @@ async function processReceipt(deps: ReceiptProcessorDeps, receiptId: number): Pr
     return;
   }
   const attempts = before.attempts + 1;
+  // `extraction_json` is first set when a reading finishes, so this is a receipt being read again.
+  const isReread = before.extractionJson !== null;
   db.update(receipts)
     .set({ status: 'processing', attempts, updatedAt: nowIso() })
     .where(eq(receipts.id, receiptId))
     .run();
 
   let stage: ExtractionStage = 'extraction';
+  let savedWarnings: string[] = [];
   try {
     const image = db
       .select()
@@ -79,13 +83,26 @@ async function processReceipt(deps: ReceiptProcessorDeps, receiptId: number): Pr
     }
     const extraction = await runExtraction(llm, image.bytes, receiptId);
     const scanDate = todayInOslo(now());
+    const merged =
+      before.extractionJson === null
+        ? { result: extraction.result, dateStillAssumed: false }
+        : keepHandEdits(extraction.result, {
+            storeName: before.storeName,
+            purchasedAt: before.purchasedAt,
+            totalOre: before.totalOre,
+            warnings: JSON.parse(before.warningsJson) as string[],
+            previous: JSON.parse(before.extractionJson) as ExtractionResult,
+          });
     const applied = applyExtraction(
-      extraction.result,
+      merged.result,
       scanDate,
       todayInOslo(new Date(before.createdAt)),
     );
 
     const warnings = [...applied.warnings];
+    if (merged.dateStillAssumed) {
+      warnings.push('MISSING_DATE');
+    }
     const duplicateOf = findPossibleDuplicate(
       db,
       receiptId,
@@ -107,11 +124,14 @@ async function processReceipt(deps: ReceiptProcessorDeps, receiptId: number): Pr
           purchasedAt: applied.purchasedAt,
           totalOre: applied.totalOre,
           warningsJson: JSON.stringify(warnings),
-          extractionJson: JSON.stringify(extraction.result),
+          // On a first reading this waits until `done`: an interrupted one is not a reading to keep.
+          ...(isReread ? { extractionJson: JSON.stringify(extraction.result) } : {}),
           rawResponse: extraction.raw,
           promptVersion: extraction.promptVersion,
           model: extraction.model,
           possibleDuplicateOf: duplicateOf,
+          // The new lines have not been looked through.
+          reviewedAt: null,
           updatedAt: nowIso(),
         })
         .where(eq(receipts.id, receiptId))
@@ -134,16 +154,16 @@ async function processReceipt(deps: ReceiptProcessorDeps, receiptId: number): Pr
     })();
 
     stage = 'matching';
+    savedWarnings = warnings;
     // matchLines never throws for an LLM/parsing failure; it returns MATCHING_FAILED instead, so
     // only a genuine extraction failure above ends the receipt as `failed`.
     const matched = await matchLines({ db, sqlite, llm, logger, receiptId });
     const finalWarnings = [...warnings, ...matched.warnings];
 
-    // Automatic trip link (T39, ADR-0018): only when nothing has linked this receipt already, by
-    // hand or by an earlier run of this same job (a retry after a crash must not override a
-    // manual unlink that happened in between).
+    // Automatic trip link (T39, ADR-0018): only on a first reading, and only when nothing has
+    // linked this receipt already. A re-read must not override a manual unlink.
     let shoppingListId = before.shoppingListId;
-    if (shoppingListId === null && applied.purchasedAt !== null) {
+    if (!isReread && shoppingListId === null) {
       const candidates = loadRecentDoneListCandidates(db, now());
       shoppingListId = findTripList(applied.purchasedAt, candidates);
       if (shoppingListId !== null) {
@@ -154,6 +174,7 @@ async function processReceipt(deps: ReceiptProcessorDeps, receiptId: number): Pr
     db.update(receipts)
       .set({
         status: 'done',
+        extractionJson: JSON.stringify(extraction.result),
         warningsJson: JSON.stringify(finalWarnings),
         shoppingListId,
         updatedAt: nowIso(),
@@ -163,10 +184,24 @@ async function processReceipt(deps: ReceiptProcessorDeps, receiptId: number): Pr
   } catch (error) {
     const errorMessage =
       error instanceof ExtractionError ? error.userMessage : 'Ukjent feil under lesing';
-    db.update(receipts)
-      .set({ status: 'failed', errorMessage, updatedAt: nowIso() })
-      .where(eq(receipts.id, receiptId))
-      .run();
+    if (isReread && stage === 'matching') {
+      // The new lines are already saved; only their products are missing.
+      db.update(receipts)
+        .set({
+          status: 'done',
+          warningsJson: JSON.stringify([...savedWarnings, 'MATCHING_FAILED']),
+          updatedAt: nowIso(),
+        })
+        .where(eq(receipts.id, receiptId))
+        .run();
+    } else {
+      // A failed re-read leaves the old lines in place, so the receipt stays `done` and keeps
+      // counting; `error_message` says that the new reading did not happen.
+      db.update(receipts)
+        .set({ status: isReread ? 'done' : 'failed', errorMessage, updatedAt: nowIso() })
+        .where(eq(receipts.id, receiptId))
+        .run();
+    }
     logger.error({ err: error, receiptId, attempts, stage }, 'Receipt processing failed');
   }
 }

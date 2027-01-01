@@ -214,17 +214,6 @@ describe('POST /api/receipts/:id/scan', () => {
     expect(final.json().status).toBe('done');
   });
 
-  it('gives 409 for a receipt that is done', async () => {
-    app = createTestApp({ llmClient: new FakeLlmClient([fakeSuccess()]) });
-    const cookie = await loginCookie(app);
-    const id = await uploadAndScan(app, cookie);
-    await app.receiptProcessor.drain();
-
-    const response = await scanReceipt(app, cookie, id);
-
-    expect(response.statusCode).toBe(409);
-  });
-
   it('gives 409 for a receipt that is currently processing', async () => {
     const hangingLlm: LlmClient = { completeJson: () => new Promise(() => {}) };
     app = createTestApp({ llmClient: hangingLlm });
