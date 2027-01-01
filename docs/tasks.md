@@ -1059,6 +1059,23 @@ Tests: the four fixtures, the stop-at-first-rung case, the unchanged-when-it-fit
 
 ---
 
+## T52 — Klienten tåler en stor varekatalog
+
+Goal: the catalogue grew from 243 to about 940 products; search, Enter, the product list and the shared shopping list keep behaving.
+
+Files: `src/client/**`, `test/client/**`, `docs/architecture.md` section 10, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- Enter in the product picker and the add-item field chooses only an exact normalized match; otherwise it creates or adds the typed text. Enter in a picker holding the current product changes nothing.
+- Search results rank the exact match first, then prefix matches, then the rest in the server's order; at most 20 show, with a hint, in a scrollable list.
+- A check-off undone on another phone shows after a saved check-off, without flicker in between; the open list is refetched every 15 s while visible, and a failed refetch keeps the list on screen.
+- `/products` renders 100 products with `Vis flere`; search covers all.
+- A receipt linked to a list older than the recent ones shows that list as selected.
+- The five checks pass in the container; no extraction eval.
+
+Tests: `test/client/`, with `ShoppingListSync.test.tsx` running the real hooks against a fake server.
+
 ## T46 — Sjekkene kjører i Docker
 
 Goal: `lint`, `typecheck`, `test`, `build` and `format:check` run in a container built from the repository, the same way for both sessions and for CI — Ruben's standing rule that everything is built and run through Docker, and the answer to E3 and E6, where a check that never ran was read as a check that ran.

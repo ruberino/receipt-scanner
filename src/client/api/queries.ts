@@ -385,6 +385,7 @@ export function useSuggestions() {
 }
 
 const CURRENT_SHOPPING_LIST_KEY = ['shopping-list', 'current'];
+const OPEN_LIST_REFETCH_MS = 15_000;
 
 /** `null` means "no open list" (the server answers 404), a real success state, not an error. */
 export function useCurrentShoppingList() {
@@ -400,6 +401,8 @@ export function useCurrentShoppingList() {
         throw error;
       }
     },
+    // Two phones share the open list. React Query skips interval fetches while the page is hidden.
+    refetchInterval: (query) => (query.state.data ? OPEN_LIST_REFETCH_MS : false),
   });
 }
 
@@ -436,8 +439,15 @@ export function useCreateShoppingListItem(listId: number) {
  * at least a tick, async `onMutate` or not), which is exactly the T17 suppressed-checkbox bug again
  * if the checkbox's `checked` prop is bound to anything that updates on that delay. Plain local
  * `useState`, flipped directly in the click handler, is the only thing synchronous enough.
+ *
+ * `onSettled` is per hook, not per `mutate` call: react-query runs per-call callbacks for the last
+ * call only, and two quick taps are two calls. It fires once the refetch has landed (T52).
  */
-export function useToggleShoppingListItem() {
+export function useToggleShoppingListItem({
+  onSettled,
+}: {
+  onSettled: (variables: { id: number; checked: boolean }, error: Error | null) => void;
+}) {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -446,8 +456,21 @@ export function useToggleShoppingListItem() {
         method: 'PATCH',
         body: JSON.stringify({ checked }),
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: CURRENT_SHOPPING_LIST_KEY });
+    // The saved item goes into the cache at once, so a refetch that fails cannot show the state
+    // from before the save.
+    onSuccess: (saved) => {
+      queryClient.setQueryData<ShoppingList | null>(
+        CURRENT_SHOPPING_LIST_KEY,
+        (list) =>
+          list && {
+            ...list,
+            items: list.items.map((item) => (item.id === saved.id ? saved : item)),
+          },
+      );
+    },
+    onSettled: async (_saved, error, variables) => {
+      await queryClient.invalidateQueries({ queryKey: CURRENT_SHOPPING_LIST_KEY });
+      onSettled(variables, error);
     },
   });
 }

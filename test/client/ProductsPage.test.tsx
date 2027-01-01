@@ -324,4 +324,18 @@ describe('ProductsPage', () => {
       );
     });
   });
+
+  it('shows the first 100 products and the rest on "Vis flere" (T52)', () => {
+    mockProducts(
+      Array.from({ length: 230 }, (_, i) => product({ id: i + 1, name: `Vare ${i + 1}` })),
+    );
+    renderProductsPage();
+
+    expect(screen.getAllByRole('link')).toHaveLength(100);
+    fireEvent.click(screen.getByRole('button', { name: 'Vis flere' }));
+    expect(screen.getAllByRole('link')).toHaveLength(200);
+    fireEvent.click(screen.getByRole('button', { name: 'Vis flere' }));
+    expect(screen.getAllByRole('link')).toHaveLength(230);
+    expect(screen.queryByRole('button', { name: 'Vis flere' })).not.toBeInTheDocument();
+  });
 });

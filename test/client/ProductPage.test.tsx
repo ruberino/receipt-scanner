@@ -293,6 +293,33 @@ describe('ProductPage', () => {
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
+  describe('search result limit (T52)', () => {
+    function mockManyProducts() {
+      mockDetail(productDetail({ id: 100, name: 'Lettmelk 1 l' }));
+      vi.mocked(useProducts).mockReturnValue({
+        data: Array.from({ length: 25 }, (_, i) => product({ id: i + 1, name: `Vare ${i + 1}` })),
+      } as unknown as ReturnType<typeof useProducts>);
+      renderProductPage(100);
+    }
+
+    it.each([
+      ['Slå sammen med…', 'Slå sammen med'],
+      ['Legg i gruppe…', 'Legg i gruppe'],
+    ])('"%s" shows 20 products and a hint', async (opener, label) => {
+      mockManyProducts();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole('button', { name: opener }));
+
+      expect(screen.getAllByRole('button', { name: /^Vare / })).toHaveLength(20);
+      expect(screen.getByText('Skriv for å søke')).toBeInTheDocument();
+
+      await user.type(screen.getByLabelText(label), 'Vare');
+
+      expect(screen.getByText('Flere treff, skriv mer')).toBeInTheDocument();
+    });
+  });
+
   describe('Varegruppe section (T40)', () => {
     it('shows a variant with a link to its parent and a detach button', async () => {
       mockDetail(
