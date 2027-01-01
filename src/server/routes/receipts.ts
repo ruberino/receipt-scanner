@@ -103,6 +103,16 @@ function loadLineCount(db: AppDatabase, receiptId: number): number {
   return loadLineCounts(db, [receiptId]).get(receiptId) ?? 0;
 }
 
+/** Selects the id only, so asking never loads the image bytes. */
+function hasImage(db: AppDatabase, receiptId: number): boolean {
+  const image = db
+    .select({ receiptId: receiptImages.receiptId })
+    .from(receiptImages)
+    .where(eq(receiptImages.receiptId, receiptId))
+    .get();
+  return image !== undefined;
+}
+
 function buildReceiptDetail(app: FastifyInstance, receipt: typeof receipts.$inferSelect) {
   const lines = app.db
     .select({
@@ -131,6 +141,7 @@ function buildReceiptDetail(app: FastifyInstance, receipt: typeof receipts.$infe
       product: line.product?.id == null ? null : line.product,
     })),
     shoppingList: loadShoppingListSummary(app.db, receipt.shoppingListId),
+    hasImage: hasImage(app.db, receipt.id),
   };
 }
 
@@ -358,8 +369,11 @@ export default async function receiptsRoutes(
     if (!receipt) {
       throw new NotFoundError();
     }
-    if (receipt.status !== 'uploaded' && receipt.status !== 'failed') {
+    if (receipt.status === 'pending' || receipt.status === 'processing') {
       throw new ConflictError('Kvitteringen kan ikke skannes nå');
+    }
+    if (receipt.status === 'done' && !hasImage(app.db, params.id)) {
+      throw new ConflictError('Kvitteringen har ikke noe bilde å lese');
     }
 
     const now = new Date().toISOString();

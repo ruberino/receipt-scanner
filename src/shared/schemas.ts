@@ -62,6 +62,8 @@ export type ReceiptLine = z.infer<typeof receiptLineSchema>;
 
 export const receiptDetailSchema = receiptSummarySchema.extend({
   imageUrl: z.string(),
+  /** False for a receipt with no stored image, which cannot be read again. */
+  hasImage: z.boolean(),
   lines: z.array(receiptLineSchema),
   /** The linked list's id and week, or null (T39, ADR-0018); the receipt page shows a link. */
   shoppingList: z.object({ id: z.number().int(), weekStart: z.string() }).nullable(),

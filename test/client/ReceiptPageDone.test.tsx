@@ -56,6 +56,7 @@ function baseReceipt(overrides: Partial<ReceiptDetail> = {}): ReceiptDetail {
     shoppingListId: null,
     shoppingList: null,
     imageUrl: '/api/receipts/1/image',
+    hasImage: true,
     lines: [
       {
         id: 1,
@@ -524,5 +525,46 @@ describe('ReceiptPage — done state', () => {
       expect(link).toHaveAttribute('href', '/shopping-lists/5');
       expect((screen.getByLabelText('Handleliste') as HTMLSelectElement).value).toBe('5');
     });
+  });
+
+  it('reads the receipt again only after the confirm', async () => {
+    const scanMutate = vi.fn();
+    vi.mocked(useScanReceipt).mockReturnValue({
+      mutate: scanMutate,
+      isPending: false,
+    } as unknown as ReturnType<typeof useScanReceipt>);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    mockReceipt(baseReceipt());
+    renderReceiptPage();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Les på nytt' }));
+
+    expect(confirm).toHaveBeenCalledWith(
+      'Lese kvitteringen på nytt? Linjene erstattes av den nye lesingen, også antall og priser du har rettet. Varevalg du har gjort selv beholdes der linjeteksten er den samme.',
+    );
+    expect(scanMutate).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole('button', { name: 'Les på nytt' }));
+
+    expect(scanMutate).toHaveBeenCalledWith(1, expect.anything());
+  });
+
+  it('offers no re-read for a receipt without an image', () => {
+    mockReceipt(baseReceipt({ hasImage: false }));
+    renderReceiptPage();
+
+    expect(screen.queryByRole('button', { name: 'Les på nytt' })).not.toBeInTheDocument();
+  });
+
+  it('says that the old lines are kept after a failed re-read', () => {
+    mockReceipt(baseReceipt({ errorMessage: 'Ukjent feil under lesing' }));
+    renderReceiptPage();
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Ny lesing feilet: Ukjent feil under lesing. De gamle linjene er beholdt.',
+    );
+    expect(screen.getByRole('button', { name: 'Les på nytt' })).toBeInTheDocument();
   });
 });

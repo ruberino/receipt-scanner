@@ -13,6 +13,7 @@ A queue service or a worker process would be more infrastructure than the worklo
 
 - Upload stores the image and a receipt with `status = 'uploaded'`, replies `201`; nothing is enqueued yet (T24: uploading and scanning are two separate operations).
 - `POST /api/receipts/:id/scan` moves an `uploaded` or `failed` receipt to `pending` and pushes the id onto an in-memory FIFO queue in the same process; `409` otherwise (T24, replacing the earlier `POST /api/receipts/:id/retry`, which only handled `failed`).
+  Amended by T57: a `done` receipt is also accepted and read again; if that fails it stays `done` with its old lines.
 - One worker loop processes the queue with concurrency 1.
   It sets `processing`, increments `attempts`, runs extraction and matching, and sets `done`; any error sets `failed` with a short Norwegian `error_message` and a full error log line.
 - Status lives in the database, never only in memory.

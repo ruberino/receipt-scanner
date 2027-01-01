@@ -980,6 +980,25 @@ Tests: fold with summed quantities, dates, units, suppressed child and parent, `
 
 ---
 
+## T57 — Les en ferdig kvittering på nytt
+
+Goal: a receipt read by an older prompt or model can be read again from its own page (issue #19).
+
+Files: `src/server/domain/reread.ts`, the receipt processor, the receipts route, `src/shared/schemas.ts`, `ReceiptPage.tsx`, tests, `docs/architecture.md`, `docs/adr/0006-in-process-job-runner-with-persisted-status.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- `POST /api/receipts/:id/scan` accepts a `done` receipt; `pending`, `processing` and a receipt without an image answer `409`.
+- `Les på nytt` on a done receipt asks first, saying that the lines are replaced and hand-made product choices kept where the line text is unchanged.
+- A product chosen by hand comes back through its alias.
+- A store name, date or total the household changed is not overwritten.
+- A failed re-read keeps the old lines, and the receipt stays `done`.
+- The five checks pass in the container; no extraction eval (no prompt, model or LLM schema change).
+
+Tests: red first for each criterion.
+
+---
+
 ## T41 — Et duplikatvarsel som peker på ingenting
 
 Goal: a receipt stops announcing `Ligner på kvittering #null` once the receipt it pointed at has been deleted — the case the household hits every time it deals with a duplicate the way the warning asks it to.
