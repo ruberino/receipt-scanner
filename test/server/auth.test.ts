@@ -129,6 +129,27 @@ describe('POST /api/auth/login', () => {
     await app.close();
   });
 
+  it('caps failed logins across all addresses, so a rotating forwarded address does not help', async () => {
+    const app = createTestApp({ env: { NODE_ENV: 'production' } });
+    const attempt = (index: number, password: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { password },
+        headers: { 'x-forwarded-for': `10.0.0.${index}` },
+      });
+
+    for (let index = 0; index < 20; index += 1) {
+      expect((await attempt(index, 'wrong-password')).statusCode).toBe(401);
+    }
+
+    const capped = await attempt(21, 'wrong-password');
+    expect(capped.statusCode).toBe(429);
+    expect(capped.json().error.message).toBe('For mange forsøk. Prøv igjen om noen minutter.');
+
+    await app.close();
+  });
+
   it('ignores the forwarded-for header when trustProxy is off, sharing one counter', async () => {
     const app = createTestApp();
 
@@ -298,6 +319,43 @@ describe('the guard on unmatched /api/* routes', () => {
 
     expect(response.statusCode).toBe(404);
     expect(response.json().error.code).toBe('NOT_FOUND');
+
+    await app.close();
+  });
+});
+
+describe('the API guard and percent-encoded paths', () => {
+  it.each([
+    ['GET', '/%61pi/receipts'],
+    ['GET', '/a%70i/products'],
+    ['GET', '/%61pi/receipts/1/image'],
+    ['GET', '/%61pi/auth/me'],
+    ['POST', '/%61pi/shopping-lists'],
+    ['DELETE', '/ap%69/receipts/1'],
+    ['GET', '/api/no-such-route'],
+  ] as const)('gives 401 without a cookie for %s %s', async (method, url) => {
+    const app = createTestApp();
+
+    const response = await app.inject({ method, url });
+
+    expect(response.statusCode).toBe(401);
+
+    await app.close();
+  });
+
+  it('still serves an encoded path with a valid cookie, and health without one', async () => {
+    const app = createTestApp();
+    const cookie = await loginCookie(app);
+
+    const receipts = await app.inject({
+      method: 'GET',
+      url: '/%61pi/receipts',
+      headers: { cookie },
+    });
+    const health = await app.inject({ method: 'GET', url: '/api/health?x=1' });
+
+    expect(receipts.statusCode).toBe(200);
+    expect(health.statusCode).toBe(200);
 
     await app.close();
   });

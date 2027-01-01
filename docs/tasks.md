@@ -1076,3 +1076,16 @@ Acceptance criteria:
 - The pasted check output in the pull request is from the container.
 
 Tests: none — this is toolchain. The evidence is the pull request's output, timing and the deliberate-failure demonstration.
+
+## T49 — The API guard follows the matched route, and failed logins have a shared cap
+
+The guard compared the raw URL with `/api/`, while the router percent-decodes before matching.
+The per-address login limit trusts `X-Forwarded-For`, which the client controls.
+
+Acceptance criteria:
+
+- A percent-encoded API path gives 401 without a cookie, for reads and writes.
+- The 21st failed login within 10 minutes gives 429 whatever address it claims to come from.
+- Login, health and the client routes work as before.
+
+Tests: `test/server/auth.test.ts`.
