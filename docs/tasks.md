@@ -1200,6 +1200,22 @@ Tests: red first for each rule.
 
 ---
 
+## T67 — Se kjøpene bak en prisøkning
+
+Goal: the household can check a rise in `Dette har blitt dyrere` against its own receipts.
+
+Files: `src/server/domain/priceChanges.ts`, `src/shared/schemas.ts`, `src/client/components/DearerSection.tsx`, `docs/architecture.md`, `docs/tasks.md`, their tests.
+
+Acceptance criteria:
+
+- `Se mer` on a row lists the purchases each of the two prices is the median of, with date, price and a link to the receipt.
+- Only the purchases that decide a price are listed: not those between the two ends, and not those from another chain.
+- The five checks pass in the container; no extraction eval (no prompt, model or LLM schema change).
+
+Tests: red first.
+
+---
+
 ## T51 — Data holder seg konsistente
 
 Goal: corrections, merges, suppressed products and misread dates no longer fail a scan or silently lose what the household decided.

@@ -1,14 +1,46 @@
 import { Link } from 'react-router';
 import { formatOre } from '../../shared/money.ts';
-import type { PriceChange } from '../../shared/schemas.ts';
-import { formatWholeKroner } from '../lib/format.ts';
+import type { PriceChange, PricedPurchase } from '../../shared/schemas.ts';
+import { formatDate, formatWholeKroner } from '../lib/format.ts';
 import { loadErrorText } from '../api/client.ts';
+
+function perUnit(unit: PriceChange['unit']): string {
+  return unit === 'stk' ? '' : `/${unit}`;
+}
 
 /** `10,00 → 16,90 kr (+69 %)`, with `/kg` or `/l` when the price is not per item. */
 function riseLabel({ beforeOre, nowOre, percent, unit }: PriceChange): string {
   const before = formatOre(beforeOre).replace(/\s?kr$/, '');
-  const per = unit === 'stk' ? '' : `/${unit}`;
-  return `${before} → ${formatOre(nowOre)}${per} (+${percent}\u00A0%)`;
+  return `${before} → ${formatOre(nowOre)}${perUnit(unit)} (+${percent}\u00A0%)`;
+}
+
+function Purchases({
+  title,
+  unit,
+  purchases,
+}: {
+  title: string;
+  unit: PriceChange['unit'];
+  purchases: PricedPurchase[];
+}) {
+  return (
+    <div>
+      <p className="meta">{title}</p>
+      <ul aria-label={title}>
+        {purchases.map(({ receiptId, date, priceOre }) => (
+          <li key={`${receiptId}-${priceOre}`}>
+            <Link to={`/receipts/${receiptId}`} className="link inline-flex min-h-11 items-center">
+              {formatDate(date)}
+            </Link>
+            <span className="sep whitespace-nowrap">
+              {formatOre(priceOre)}
+              {perUnit(unit)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export default function DearerSection({
@@ -44,6 +76,17 @@ export default function DearerSection({
               <span className="meta">
                 ca. {formatWholeKroner(change.extraPerYearOre)} mer i året
               </span>
+              <details>
+                <summary className="disclosure">Se mer</summary>
+                <div className="flex flex-col gap-2 pb-2">
+                  <p className="text-ink-muted">
+                    Hver pris er den midterste fra tre handledager hos {change.chain}. Trykk på en
+                    dato for å se kvitteringen.
+                  </p>
+                  <Purchases title="Før" unit={change.unit} purchases={change.beforePurchases} />
+                  <Purchases title="Nå" unit={change.unit} purchases={change.nowPurchases} />
+                </div>
+              </details>
             </li>
           ))}
         </ul>

@@ -1,7 +1,7 @@
 import { and, eq, gt, isNotNull } from 'drizzle-orm';
 import { addDays, diffDays } from '../../shared/dates.ts';
 import { normalizeText } from '../../shared/normalize.ts';
-import type { PriceChange } from '../../shared/schemas.ts';
+import type { PriceChange, PricedPurchase } from '../../shared/schemas.ts';
 import type { AppDatabase } from '../db/client.ts';
 import { products, receiptLines, receipts } from '../db/schema.ts';
 
@@ -31,6 +31,7 @@ const GRAMS = new Set(['kg', 'g', 'gr', 'gram']);
 const COOP_BANNERS = new Set(['EXTRA', 'MEGA', 'OBS', 'PRIX', 'MARKED']);
 
 type PricedLine = {
+  receiptId: number;
   productId: number;
   name: string;
   unit: PriceChange['unit'] | null;
@@ -50,6 +51,8 @@ type Comparison = {
   early: number[];
   now: number;
   latest: number;
+  beforePurchases: PricedPurchase[];
+  nowPurchases: PricedPurchase[];
 };
 
 function median(values: number[]): number {
@@ -114,6 +117,17 @@ function isRise(before: number, price: number): boolean {
   return rise >= MIN_RISE_ORE && rise * 100 >= before * MIN_RISE_PERCENT;
 }
 
+/** The lines bought on `dates`, a receipt once per price. */
+function purchasesOn(dates: string[], byDate: Map<string, DatedLine[]>): PricedPurchase[] {
+  const lines = dates.flatMap((date) => byDate.get(date) as DatedLine[]);
+  return [...groupBy(lines, (line) => `${line.receiptId}|${line.unitPriceOre}`).values()].map(
+    ([line]) => {
+      const { receiptId, date, unitPriceOre } = line as DatedLine;
+      return { receiptId, date, priceOre: unitPriceOre };
+    },
+  );
+}
+
 /** The prices of the chain's first and last dates, or `null` when the two would overlap. A median
  * per end keeps one campaign price from deciding. */
 function compareWithinChain(
@@ -137,6 +151,8 @@ function compareWithinChain(
     early: early.map(priceOf),
     now: Math.round(median(late.map(priceOf))),
     latest: priceOf(late.at(-1) as string),
+    beforePurchases: purchasesOn(early, byDate),
+    nowPurchases: purchasesOn(late, byDate),
   };
 }
 
@@ -161,7 +177,7 @@ function changeFor(lines: DatedLine[], today: string): PriceChange | null {
     return null;
   }
 
-  const { chain, early, now, latest } = comparison;
+  const { chain, early, now, latest, beforePurchases, nowPurchases } = comparison;
   const before = Math.round(median(early));
   // The latest date too, or a price that has come back down is still reported.
   if (!isRise(before, now) || !isRise(before, latest)) {
@@ -182,6 +198,8 @@ function changeFor(lines: DatedLine[], today: string): PriceChange | null {
     nowOre: now,
     percent: Math.round((rise / before) * 100),
     extraPerYearOre: Math.round(rise * unitsLastYear),
+    beforePurchases,
+    nowPurchases,
   };
 }
 
@@ -201,6 +219,7 @@ export function computePriceChanges(lines: PricedLine[], today: string): PriceCh
 export function loadPriceChanges(db: AppDatabase, today: string): PriceChange[] {
   const rows = db
     .select({
+      receiptId: receipts.id,
       productId: products.id,
       name: products.name,
       unit: receiptLines.unit,
