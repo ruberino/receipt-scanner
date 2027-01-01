@@ -18,8 +18,17 @@ The architecture and the ADRs are normative; a task that disagrees with them is 
   runs `lint`, `typecheck`, `test`, `build` and `format:check`, every one of them even after an earlier one fails, and exits non-zero if any did.
   Adding a path runs vitest on that file alone, which is how a single file is checked — for instance when reverting the file under test to see that its new tests can actually fail.
   Read the `Tests  n failed | m passed` line and check the failures by name; an exit code alone cannot tell a run that failed from a run that never started (`docs/reviews/environment.md` E6).
-- The repository is on GitHub (`ruberino/receipt-scanner`): push the task branch, open a pull request whose description states intent, what changed, risk and how it was tested, wait for CI to be green and for the foreman's go-ahead recorded in `docs/reviews/`, then merge with `gh pr merge --rebase --delete-branch` so `main` stays linear.
+- The repository is on GitHub (`ruberino/receipt-scanner`): push the task branch, open a pull request as described below, and wait for CI to be green.
+  Ruben merges, by turning on auto-merge (rebase, so `main` stays linear); an agent never does. A foreman's go-ahead, when there is one, is recorded in `docs/reviews/`.
 - `docs/reviews/*.md` is a review channel from a foreman session Ruben also runs across his apps; check it after finishing a task and before merging, verify any checkable technical claim empirically before acting on it, and don't delete or move those files.
+
+## Opening a pull request
+
+1. Pick the type: `feat` (the household can do something new), `fix` (something was wrong), `docs`, or `chore` for the rest (dependencies, refactoring, tests, CI).
+2. Copy `.github/PULL_REQUEST_TEMPLATE/<type>.md` to a file outside the repository, fill in every section and delete the comments.
+3. `gh pr create --base main --title "<type>(scope): …" --body-file <file>`.
+   The title has the same type as the template.
+4. Update the description when the change moves, so that it describes the last commit.
 
 ## Conventions that apply to every task
 
