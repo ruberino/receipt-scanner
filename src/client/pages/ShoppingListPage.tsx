@@ -5,6 +5,7 @@ import { isoWeekKey, todayInOslo } from '../../shared/dates.ts';
 import { SHOPPING_CATEGORY_ORDER } from '../../shared/categories.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
 import { formatTimeInOslo } from '../lib/format.ts';
+import { findExactProduct, searchResults } from '../lib/productSearch.ts';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import {
   useCompleteShoppingList,
@@ -142,9 +143,9 @@ function AddItemField({ listId }: { listId: number }) {
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      const firstResult = results?.[0];
-      if (firstResult) {
-        addItem(firstResult.name, firstResult.id);
+      const exactMatch = findExactProduct(results ?? [], query);
+      if (exactMatch) {
+        addItem(exactMatch.name, exactMatch.id);
       } else {
         addItem(query);
       }
@@ -152,6 +153,7 @@ function AddItemField({ listId }: { listId: number }) {
   }
 
   const trimmedQuery = query.trim();
+  const { shown, hint } = searchResults(results ?? [], trimmedQuery);
 
   return (
     <div className="relative">
@@ -173,8 +175,9 @@ function AddItemField({ listId }: { listId: number }) {
         className="field"
       />
       {isOpen && (
-        <ul role="listbox" className="popover">
-          {(results ?? []).map((product) => (
+        // Keeps focus in the input while the list's own scrollbar is used.
+        <ul role="listbox" className="popover" onMouseDown={(event) => event.preventDefault()}>
+          {shown.map((product) => (
             <li key={product.id} role="option">
               <button
                 type="button"
@@ -186,6 +189,7 @@ function AddItemField({ listId }: { listId: number }) {
               </button>
             </li>
           ))}
+          {hint !== null && <li className="meta px-4 py-2">{hint}</li>}
           {trimmedQuery.length > 0 && (
             <li role="option">
               <button
@@ -223,13 +227,27 @@ function OpenListView({ list }: { list: ShoppingList }) {
   const reopen = useReopenShoppingList(list.id);
   const deleteList = useDeleteShoppingList(list.id);
   const refresh = useRefreshShoppingList(list.id);
-  const toggle = useToggleShoppingListItem();
   const deleteItem = useDeleteShoppingListItem();
   const { showToast } = useToast();
   // Instant, revert-on-failure checked state, independent of the query cache's own timing (see
   // useToggleShoppingListItem's doc comment): flipped synchronously in the click handler itself,
-  // so both the checkbox and which group the item is in update in the same tick as the tap.
+  // so both the checkbox and which group the item is in update in the same tick as the tap. It
+  // lives only while a save of that item is in flight; after that the server's answer shows,
+  // including what another phone has changed since (T52).
   const [checkedOverride, setCheckedOverride] = useState<Record<number, boolean>>({});
+  const savesInFlightRef = useRef<Record<number, number>>({});
+  const toggle = useToggleShoppingListItem({
+    onSettled: ({ id }, error) => {
+      if (error !== null) {
+        showToast(apiErrorMessage(error));
+      }
+      const remaining = (savesInFlightRef.current[id] ?? 1) - 1;
+      savesInFlightRef.current[id] = remaining;
+      if (remaining === 0) {
+        setCheckedOverride(({ [id]: _settled, ...rest }) => rest);
+      }
+    },
+  });
   // Deferred removal (T31): tapping "Fjern" hides the row and offers "Angre" for 6s before the
   // DELETE is actually sent. Only one removal is pending at a time, so a ref (not state) holds it
   // — the timeout callback and the "second removal" and "unmount" flush paths all need the current
@@ -284,15 +302,8 @@ function OpenListView({ list }: { list: ShoppingList }) {
   function handleToggle(item: ShoppingListItem) {
     const nextChecked = !(checkedOverride[item.id] ?? item.checked);
     setCheckedOverride((current) => ({ ...current, [item.id]: nextChecked }));
-    toggle.mutate(
-      { id: item.id, checked: nextChecked },
-      {
-        onError: (mutationError) => {
-          setCheckedOverride((current) => ({ ...current, [item.id]: !nextChecked }));
-          showToast(apiErrorMessage(mutationError));
-        },
-      },
-    );
+    savesInFlightRef.current[item.id] = (savesInFlightRef.current[item.id] ?? 0) + 1;
+    toggle.mutate({ id: item.id, checked: nextChecked });
   }
 
   function handleRemove(item: ShoppingListItem) {
@@ -443,7 +454,8 @@ export default function ShoppingListPage() {
     return <p className="page text-ink-muted">Laster …</p>;
   }
 
-  if (isError) {
+  // A failed poll keeps the list that is already on screen (T52).
+  if (isError && list === undefined) {
     return <p className="page">Noe gikk galt</p>;
   }
 

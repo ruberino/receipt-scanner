@@ -495,7 +495,7 @@ describe('ShoppingListPage', () => {
 
       await user.click(screen.getByLabelText('Merk Lettmelk 1 l som kjøpt'));
 
-      expect(toggleMutate).toHaveBeenCalledWith({ id: 1, checked: true }, expect.anything());
+      expect(toggleMutate).toHaveBeenCalledWith({ id: 1, checked: true });
     });
 
     it('toggles when the name is tapped, not only the checkbox itself (T18 F1)', async () => {
@@ -505,7 +505,7 @@ describe('ShoppingListPage', () => {
 
       await user.click(screen.getByText('Lettmelk 1 l'));
 
-      expect(toggleMutate).toHaveBeenCalledWith({ id: 1, checked: true }, expect.anything());
+      expect(toggleMutate).toHaveBeenCalledWith({ id: 1, checked: true });
     });
 
     it('opens inline editing from the pencil button, not by tapping the name (T32 review F1)', async () => {
@@ -531,8 +531,9 @@ describe('ShoppingListPage', () => {
     });
 
     it('reverts and shows a toast when toggling fails', async () => {
-      toggleMutate.mockImplementation((_body, options) => {
-        options?.onError?.(new Error('nettverksfeil'));
+      toggleMutate.mockImplementation((variables) => {
+        const options = vi.mocked(useToggleShoppingListItem).mock.lastCall?.[0];
+        options?.onSettled(variables, new Error('nettverksfeil'));
       });
       mockList(list({ items: [item({ id: 1, checked: false })] }));
       renderPage();
@@ -647,6 +648,53 @@ describe('ShoppingListPage', () => {
         { name: 'Handlenett', productId: undefined },
         expect.anything(),
       );
+    });
+
+    describe('adding with Enter (T52)', () => {
+      function searchResults(products: Product[]) {
+        vi.mocked(useProductSearch).mockReturnValue({
+          data: products,
+        } as unknown as ReturnType<typeof useProductSearch>);
+        mockList(list({ items: [] }));
+        renderPage();
+        return screen.getByLabelText('Legg til vare');
+      }
+
+      it('adds the typed text, not a substring match', async () => {
+        const input = searchResults([product({ id: 5, name: 'Grillkrydder ris og fisk' })]);
+
+        await userEvent.setup().type(input, 'ris{Enter}');
+
+        expect(createItemMutate).toHaveBeenCalledWith(
+          { name: 'ris', productId: undefined },
+          expect.anything(),
+        );
+      });
+
+      it('adds the exact match with its product id', async () => {
+        const input = searchResults([
+          product({ id: 5, name: 'Basmatiris' }),
+          product({ id: 6, name: 'Ris' }),
+        ]);
+
+        await userEvent.setup().type(input, 'ris{Enter}');
+
+        expect(createItemMutate).toHaveBeenCalledWith(
+          { name: 'Ris', productId: 6 },
+          expect.anything(),
+        );
+      });
+
+      it('shows at most 20 results and asks for more text', async () => {
+        const input = searchResults(
+          Array.from({ length: 25 }, (_, i) => product({ id: i + 1, name: `Vare ${i + 1}` })),
+        );
+
+        await userEvent.setup().type(input, 'Vare');
+
+        expect(screen.getAllByRole('button', { name: /^Vare / })).toHaveLength(20);
+        expect(screen.getByText('Flere treff, skriv mer')).toBeInTheDocument();
+      });
     });
 
     describe('removing an item (T31)', () => {

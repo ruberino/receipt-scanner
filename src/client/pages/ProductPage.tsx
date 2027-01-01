@@ -5,6 +5,7 @@ import { normalizeText } from '../../shared/normalize.ts';
 import type { Product, ProductDetail } from '../../shared/schemas.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
 import { formatDate, formatOre, formatQuantity } from '../lib/format.ts';
+import { searchResults } from '../lib/productSearch.ts';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import {
   useAttachProductParent,
@@ -48,6 +49,7 @@ function GroupPicker({ product, onDone }: { product: ProductDetail; onDone: () =
     trimmedQuery.length > 0 &&
     candidates.some((candidate) => normalizeText(candidate.name) === normalizeText(trimmedQuery));
   const showCreateOption = trimmedQuery.length > 0 && !hasExactMatch;
+  const { shown, hint } = searchResults(candidates, trimmedQuery);
 
   function handlePick(candidate: Product) {
     if (candidate.variantCount > 0) {
@@ -133,9 +135,9 @@ function GroupPicker({ product, onDone }: { product: ProductDetail; onDone: () =
         className="field"
         autoFocus
       />
-      {candidates.length > 0 && (
-        <ul className="stack gap-0">
-          {candidates.map((candidate) => (
+      {shown.length > 0 && (
+        <ul className="max-h-72 overflow-y-auto">
+          {shown.map((candidate) => (
             <li key={candidate.id}>
               <button
                 type="button"
@@ -149,6 +151,7 @@ function GroupPicker({ product, onDone }: { product: ProductDetail; onDone: () =
           ))}
         </ul>
       )}
+      {hint !== null && <p className="meta">{hint}</p>}
       {showCreateOption && (
         <button
           type="button"
@@ -245,7 +248,10 @@ function MergeSearch({ product, onDone }: { product: ProductDetail; onDone: () =
   const navigate = useNavigate();
   const { showToast } = useToast();
 
-  const candidates = (results ?? []).filter((candidate) => candidate.id !== product.id);
+  const { shown, hint } = searchResults(
+    (results ?? []).filter((candidate) => candidate.id !== product.id),
+    query,
+  );
 
   function handlePick(target: Product) {
     const confirmed = window.confirm(
@@ -275,9 +281,9 @@ function MergeSearch({ product, onDone }: { product: ProductDetail; onDone: () =
         className="field"
         autoFocus
       />
-      {candidates.length > 0 && (
-        <ul className="stack gap-0">
-          {candidates.map((candidate) => (
+      {shown.length > 0 && (
+        <ul className="max-h-72 overflow-y-auto">
+          {shown.map((candidate) => (
             <li key={candidate.id}>
               <button
                 type="button"
@@ -291,6 +297,7 @@ function MergeSearch({ product, onDone }: { product: ProductDetail; onDone: () =
           ))}
         </ul>
       )}
+      {hint !== null && <p className="meta">{hint}</p>}
       <button type="button" onClick={onDone} className="btn btn-quiet self-start px-0">
         Avbryt
       </button>

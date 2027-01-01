@@ -346,6 +346,13 @@ function ShoppingListSelector({ receipt }: { receipt: ReceiptDetail }) {
   const updateReceipt = useUpdateReceipt(receipt.id);
   const { showToast } = useToast();
 
+  // The linked list may be older than the recent ones, and must still be the selected option.
+  const linked = receipt.shoppingList;
+  const options =
+    linked === null || (lists ?? []).some((list) => list.id === linked.id)
+      ? (lists ?? [])
+      : [...(lists ?? []), { ...linked, completedAt: null }];
+
   function handleChange(event: ChangeEvent<HTMLSelectElement>) {
     const shoppingListId = event.target.value === '' ? null : Number(event.target.value);
     updateReceipt.mutate(
@@ -372,7 +379,7 @@ function ShoppingListSelector({ receipt }: { receipt: ReceiptDetail }) {
         className="field"
       >
         <option value="">Ingen</option>
-        {(lists ?? []).map((list) => (
+        {options.map((list) => (
           <option key={list.id} value={list.id}>
             {shoppingListOptionLabel(list)}
           </option>

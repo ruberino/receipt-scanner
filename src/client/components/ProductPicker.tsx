@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import type { Product } from '../../shared/schemas.ts';
 import { normalizeText } from '../../shared/normalize.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
+import { findExactProduct, searchResults } from '../lib/productSearch.ts';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { useProductSearch, useUpdateReceiptLine } from '../api/queries.ts';
 import { useToast } from './Toast.tsx';
@@ -28,10 +29,10 @@ export default function ProductPicker({ lineId, receiptId, currentProduct }: Pro
 
   const trimmedQuery = query.trim();
   const normalizedQuery = normalizeText(trimmedQuery);
-  const hasExactMatch =
-    trimmedQuery.length > 0 &&
-    (results ?? []).some((product) => normalizeText(product.name) === normalizedQuery);
-  const showCreateOption = isOpen && trimmedQuery.length > 0 && !hasExactMatch;
+  const exactMatch =
+    trimmedQuery.length > 0 ? findExactProduct(results ?? [], trimmedQuery) : undefined;
+  const showCreateOption = isOpen && trimmedQuery.length > 0 && exactMatch === undefined;
+  const { shown, hint } = searchResults(results ?? [], trimmedQuery);
 
   function selectProduct(product: Product) {
     setQuery(product.name);
@@ -70,10 +71,15 @@ export default function ProductPicker({ lineId, receiptId, currentProduct }: Pro
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      const firstResult = results?.[0];
-      if (firstResult) {
-        selectProduct(firstResult);
-      } else if (showCreateOption) {
+      if (!isOpen || normalizedQuery === '') {
+        return;
+      }
+      // The field already says what the line is: nothing to change, and nothing to teach.
+      if (currentProduct !== null && normalizeText(currentProduct.name) === normalizedQuery) {
+        setIsOpen(false);
+      } else if (exactMatch) {
+        selectProduct(exactMatch);
+      } else {
         createProduct();
       }
     }
@@ -99,8 +105,9 @@ export default function ProductPicker({ lineId, receiptId, currentProduct }: Pro
         className="field"
       />
       {isOpen && (
-        <ul role="listbox" className="popover">
-          {(results ?? []).map((product) => (
+        // Keeps focus in the input while the list's own scrollbar is used.
+        <ul role="listbox" className="popover" onMouseDown={(event) => event.preventDefault()}>
+          {shown.map((product) => (
             <li key={product.id} role="option" aria-selected={currentProduct?.id === product.id}>
               <button
                 type="button"
@@ -112,6 +119,7 @@ export default function ProductPicker({ lineId, receiptId, currentProduct }: Pro
               </button>
             </li>
           ))}
+          {hint !== null && <li className="meta px-4 py-2">{hint}</li>}
           {showCreateOption && (
             <li role="option">
               <button

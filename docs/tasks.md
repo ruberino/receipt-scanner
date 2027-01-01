@@ -1059,6 +1059,23 @@ Tests: the four fixtures, the stop-at-first-rung case, the unchanged-when-it-fit
 
 ---
 
+## T52 — Klienten tåler en stor varekatalog
+
+Goal: the catalogue grew from 243 to about 940 products; search, Enter, the product list and the shared shopping list keep behaving.
+
+Files: `src/client/**`, `test/client/**`, `docs/architecture.md` section 10, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- Enter in the product picker and the add-item field chooses only an exact normalized match; otherwise it creates or adds the typed text. Enter in a picker holding the current product changes nothing.
+- Search results rank the exact match first, then prefix matches, then the rest in the server's order; at most 20 show, with a hint, in a scrollable list.
+- A check-off undone on another phone shows after a saved check-off, without flicker in between; the open list is refetched every 15 s while visible, and a failed refetch keeps the list on screen.
+- `/products` renders 100 products with `Vis flere`; search covers all.
+- A receipt linked to a list older than the recent ones shows that list as selected.
+- The five checks pass in the container; no extraction eval.
+
+Tests: `test/client/`, with `ShoppingListSync.test.tsx` running the real hooks against a fake server.
+
 ## T46 — Sjekkene kjører i Docker
 
 Goal: `lint`, `typecheck`, `test`, `build` and `format:check` run in a container built from the repository, the same way for both sessions and for CI — Ruben's standing rule that everything is built and run through Docker, and the answer to E3 and E6, where a check that never ran was read as a check that ran.
@@ -1076,6 +1093,20 @@ Acceptance criteria:
 - The pasted check output in the pull request is from the container.
 
 Tests: none — this is toolchain. The evidence is the pull request's output, timing and the deliberate-failure demonstration.
+
+## T48 — Dependencies to the newest stable release
+
+Goal: every dependency is pinned to the newest stable release that works (`docs/architecture.md` section 3), and the known vulnerabilities an update can remove are gone.
+
+Files: `package.json`, `package-lock.json`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- Every dependency is exact-pinned at the newest stable release, except `typescript` (5.9.x: `typescript-eslint` does not support TypeScript 7) and `@types/node` (22.x: the runtime is Node 22).
+- `npm audit` before and after is in the pull request, with what remains and why.
+- The five checks pass in the container, and the production image starts, answers `/api/health` and serves the login page.
+
+Tests: none new — the existing suite is the evidence.
 
 ## T49 — The API guard follows the matched route, and failed logins have a shared cap
 
