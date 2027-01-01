@@ -26,6 +26,7 @@ import authPlugin from './plugins/auth.ts';
 import healthRoutes from './routes/health.ts';
 import priceCheckRoutes from './routes/priceCheck.ts';
 import productsRoutes from './routes/products.ts';
+import receiptImportRoutes from './routes/receiptImport.ts';
 import receiptLinesRoutes from './routes/receiptLines.ts';
 import receiptsRoutes from './routes/receipts.ts';
 import shoppingListsRoutes from './routes/shoppingLists.ts';
@@ -202,6 +203,10 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
   app.register(authPlugin, { config });
   app.register(receiptsRoutes, { now: options.now ?? (() => new Date()) });
+  app.register(receiptImportRoutes, {
+    now: options.now ?? (() => new Date()),
+    maxUploadBytes: config.maxUploadBytes,
+  });
   app.register(receiptLinesRoutes);
   app.register(productsRoutes);
   app.register(suggestionsRoutes, { now: options.now ?? (() => new Date()) });

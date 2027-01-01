@@ -8,6 +8,7 @@ import { isUniqueViolation } from '../db/client.ts';
 import { products, receiptImages, receiptLines, receipts, shoppingLists } from '../db/schema.ts';
 import { findPossibleDuplicate, dateWarnings } from '../domain/extraction.ts';
 import { matchLines, type MatchLinesWarning } from '../domain/matching.ts';
+import { isImported } from '../domain/importReceipt.ts';
 import { computeLineSum, TOTAL_MATCH_TOLERANCE_ORE } from '../domain/receiptWarnings.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.ts';
 import { normaliseImage } from '../lib/images.ts';
@@ -142,6 +143,7 @@ function buildReceiptDetail(app: FastifyInstance, receipt: typeof receipts.$infe
     })),
     shoppingList: loadShoppingListSummary(app.db, receipt.shoppingListId),
     hasImage: hasImage(app.db, receipt.id),
+    imported: isImported(receipt.model),
   };
 }
 
@@ -274,7 +276,9 @@ export default async function receiptsRoutes(
         (w) => w !== 'MISSING_DATE' && w !== 'FUTURE_DATE' && w !== 'OLD_DATE',
       );
       const uploadDate = todayInOslo(new Date(receipt.createdAt));
-      warnings.push(...dateWarnings(body.purchasedAt, todayInOslo(options.now()), uploadDate));
+      const found = dateWarnings(body.purchasedAt, todayInOslo(options.now()), uploadDate);
+      // An imported date is exact, so its age says nothing about a misreading.
+      warnings.push(...found.filter((w) => w !== 'OLD_DATE' || !isImported(receipt.model)));
     }
 
     if (recomputeChecks) {
@@ -371,6 +375,9 @@ export default async function receiptsRoutes(
     }
     if (receipt.status === 'pending' || receipt.status === 'processing') {
       throw new ConflictError('Kvitteringen kan ikke skannes nå');
+    }
+    if (isImported(receipt.model)) {
+      throw new ConflictError('En importert kvittering kan ikke leses på nytt');
     }
     if (receipt.status === 'done' && !hasImage(app.db, params.id)) {
       throw new ConflictError('Kvitteringen har ikke noe bilde å lese');

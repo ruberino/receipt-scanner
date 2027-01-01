@@ -1,20 +1,29 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db/client.ts';
-import { receiptLines } from '../db/schema.ts';
+import { receiptLines, receipts } from '../db/schema.ts';
+import { isImported } from './importReceipt.ts';
 
-/** Kinds that count toward the receipt's line sum for TOTAL_MISMATCH; 'other' lines are excluded. */
+/** Kinds that count toward a scanned receipt's line sum for TOTAL_MISMATCH. */
 const LINE_SUM_KINDS: readonly string[] = ['item', 'discount', 'deposit'];
 
 export const TOTAL_MATCH_TOLERANCE_ORE = 100;
 
-/** Sum of item/discount/deposit line totals for the total-mismatch check. */
+/** Line sum for the total-mismatch check: item, discount and deposit lines, and for an imported
+ * receipt every line, since its `other` lines are fees that were paid (ADR-0026). */
 export function computeLineSum(db: AppDatabase, receiptId: number): number {
+  const receipt = db
+    .select({ model: receipts.model })
+    .from(receipts)
+    .where(eq(receipts.id, receiptId))
+    .get();
+  const imported = isImported(receipt?.model ?? null);
+
   return db
     .select({ kind: receiptLines.kind, totalOre: receiptLines.totalOre })
     .from(receiptLines)
     .where(eq(receiptLines.receiptId, receiptId))
     .all()
-    .filter((line) => LINE_SUM_KINDS.includes(line.kind))
+    .filter((line) => imported || LINE_SUM_KINDS.includes(line.kind))
     .reduce((sum, line) => sum + line.totalOre, 0);
 }
 

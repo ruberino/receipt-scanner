@@ -64,12 +64,52 @@ export const receiptDetailSchema = receiptSummarySchema.extend({
   imageUrl: z.string(),
   /** False for a receipt with no stored image, which cannot be read again. */
   hasImage: z.boolean(),
+  /** True for a receipt that came in as data, which cannot be read again (ADR-0026). */
+  imported: z.boolean(),
   lines: z.array(receiptLineSchema),
   /** The linked list's id and week, or null (T39, ADR-0018); the receipt page shows a link. */
   shoppingList: z.object({ id: z.number().int(), weekStart: z.string() }).nullable(),
 });
 
 export type ReceiptDetail = z.infer<typeof receiptDetailSchema>;
+
+/** Kroner with at most two decimals, as in the extraction result. */
+const kronerSchema = z
+  .number()
+  .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, 'Ugyldig beløp');
+
+export const importReceiptSchema = z
+  .object({
+    /** A slug naming where the receipt was fetched from. */
+    source: z
+      .string()
+      .max(40)
+      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+    /** The source's own id for the purchase. */
+    ref: z.string().min(1).max(200),
+    storeName: z.string().trim().min(1).max(80),
+    purchasedAt: z.string().refine(isIsoDate, 'Ugyldig dato'),
+    total: kronerSchema.nonnegative(),
+    lines: z
+      .array(
+        z
+          .object({
+            text: z.string().trim().min(1).max(120),
+            kind: lineKindSchema,
+            quantity: z.number().positive(),
+            unit: z.enum(['stk', 'kg']).nullable(),
+            unitPrice: kronerSchema.nullable(),
+            totalPrice: kronerSchema,
+          })
+          .strict(),
+      )
+      .max(200)
+      .refine((lines) => lines.some((line) => line.kind === 'item'), 'Fant ingen varelinjer'),
+    imageBase64: z.base64().min(1).optional(),
+  })
+  .strict();
+
+export type ImportReceiptRequest = z.infer<typeof importReceiptSchema>;
 
 export const patchReceiptSchema = z
   .object({

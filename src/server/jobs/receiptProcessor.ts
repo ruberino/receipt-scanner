@@ -17,7 +17,7 @@ import type { LlmClient } from '../llm/LlmClient.ts';
  * and scanning its receipt falls outside it (T39, ADR-0018). */
 const TRIP_LINK_CANDIDATE_WINDOW_DAYS = 3;
 
-function loadRecentDoneListCandidates(db: AppDatabase, now: Date): TripListCandidate[] {
+export function loadRecentDoneListCandidates(db: AppDatabase, now: Date): TripListCandidate[] {
   const cutoff = new Date(
     now.getTime() - TRIP_LINK_CANDIDATE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
   ).toISOString();

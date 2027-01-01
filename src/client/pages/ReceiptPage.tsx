@@ -519,7 +519,7 @@ function ReceiptActions({ receipt }: { receipt: ReceiptDetail }) {
       >
         Ferdig
       </button>
-      {receipt.hasImage && <RereadButton receiptId={receipt.id} />}
+      {receipt.hasImage && !receipt.imported && <RereadButton receiptId={receipt.id} />}
       <DeleteReceiptButton receiptId={receipt.id} />
     </div>
   );
@@ -582,10 +582,14 @@ export default function ReceiptPage() {
   }
 
   return (
-    <div className="page md:max-w-5xl md:flex-row md:items-start">
-      <div className="hidden md:sticky md:top-0 md:block md:max-h-[calc(100vh-4rem)] md:w-1/2 md:overflow-auto">
-        <ReceiptImageLink imageUrl={data.imageUrl} />
-      </div>
+    <div
+      className={data.hasImage ? 'page md:max-w-5xl md:flex-row md:items-start' : 'page *:w-full!'}
+    >
+      {data.hasImage && (
+        <div className="hidden md:sticky md:top-0 md:block md:max-h-[calc(100vh-4rem)] md:w-1/2 md:overflow-auto">
+          <ReceiptImageLink imageUrl={data.imageUrl} />
+        </div>
+      )}
       <div className="flex min-w-0 flex-col gap-8 md:w-1/2">
         {data.errorMessage !== null && (
           <p role="alert" className="text-danger">
@@ -594,7 +598,7 @@ export default function ReceiptPage() {
         )}
         <ReceiptHeader key={data.id} receipt={data} />
         <ShoppingListSelector receipt={data} />
-        <ReceiptImageToggle imageUrl={data.imageUrl} />
+        {data.hasImage && <ReceiptImageToggle imageUrl={data.imageUrl} />}
         <div className="flex flex-col">
           {data.lines.map((line) => (
             <ReceiptLineRow key={line.id} line={line} receiptId={data.id} />
