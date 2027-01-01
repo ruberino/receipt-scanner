@@ -11,6 +11,7 @@ export type ExtractionWarning =
   | 'MISSING_DATE'
   | 'MISSING_STORE'
   | 'FUTURE_DATE'
+  | 'OLD_DATE'
   | 'UNMATCHED_LINES'
   | 'MATCHING_FAILED'
   | 'POSSIBLE_DUPLICATE';
@@ -35,16 +36,34 @@ export type AppliedExtraction = {
 
 const LINE_SUM_KINDS = new Set<AppliedLine['kind']>(['item', 'discount', 'deposit']);
 
+const OLD_DATE_DAYS = 180;
+
+/** A purchase date that is probably misread: after the scan, or long before the upload. */
+export function dateWarnings(
+  purchasedAt: string,
+  scanDate: string,
+  uploadDate: string,
+): ('FUTURE_DATE' | 'OLD_DATE')[] {
+  if (diffDays(scanDate, purchasedAt) > 0) {
+    return ['FUTURE_DATE'];
+  }
+  return diffDays(purchasedAt, uploadDate) > OLD_DATE_DAYS ? ['OLD_DATE'] : [];
+}
+
 /** Converts a validated extraction result into receipt fields, øre-integer lines and warnings (architecture.md 7.4). */
-export function applyExtraction(result: ExtractionResult, scanDate: string): AppliedExtraction {
+export function applyExtraction(
+  result: ExtractionResult,
+  scanDate: string,
+  uploadDate: string = scanDate,
+): AppliedExtraction {
   const warnings: ExtractionWarning[] = [];
 
   let purchasedAt = result.purchasedAt;
   if (!purchasedAt) {
     purchasedAt = scanDate;
     warnings.push('MISSING_DATE');
-  } else if (diffDays(scanDate, purchasedAt) > 0) {
-    warnings.push('FUTURE_DATE');
+  } else {
+    warnings.push(...dateWarnings(purchasedAt, scanDate, uploadDate));
   }
 
   if (!result.storeName) {

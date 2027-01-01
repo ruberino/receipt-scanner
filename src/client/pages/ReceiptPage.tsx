@@ -126,6 +126,7 @@ const WARNING_LABELS: Record<string, (receipt: ReceiptDetail) => string> = {
   MISSING_STORE: () => 'Mangler butikknavn',
   MISSING_DATE: () => 'Mangler dato',
   FUTURE_DATE: () => 'Datoen er i fremtiden',
+  OLD_DATE: () => 'Datoen er mer enn 180 dager før opplasting',
   UNMATCHED_LINES: () => 'Noen varer er ikke gjenkjent',
   MATCHING_FAILED: () => 'Automatisk varegjenkjenning feilet',
   POSSIBLE_DUPLICATE: (receipt) =>

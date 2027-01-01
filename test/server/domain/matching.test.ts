@@ -477,3 +477,79 @@ describe('matchLines', () => {
     );
   });
 });
+
+describe('matchLines — changes made while the model call is in flight (T51)', () => {
+  function duringCall(change: () => void): FakeLlmClient {
+    return new FakeLlmClient([
+      (request) => {
+        change();
+        return matchesEchoingBatch(request);
+      },
+    ]);
+  }
+
+  it('prefers an alias another receipt claimed meanwhile over the model answer', async () => {
+    opened = createDb();
+    const corrected = insertProduct('Rettet vare');
+    const receiptId = insertReceipt();
+    const lineId = insertLine(receiptId, 1, 'ITEM 1');
+    const llm = duringCall(() => insertAlias('ITEM 1', corrected));
+
+    const result = await matchLines({
+      db: opened.db,
+      sqlite: opened.sqlite,
+      llm,
+      logger: stubLogger(),
+      receiptId,
+    });
+
+    expect(getLine(lineId)).toMatchObject({ productId: corrected, matchSource: 'alias' });
+    expect(result).toMatchObject({ matchedByAlias: 1, matchedByLlm: 0, warnings: [] });
+    expect(opened.db.select().from(products).all()).toHaveLength(1);
+  });
+
+  it('keeps a product chosen by hand on a line during the call', async () => {
+    opened = createDb();
+    const chosen = insertProduct('Valgt vare');
+    const receiptId = insertReceipt();
+    const lineId = insertLine(receiptId, 1, 'ITEM 1');
+    const llm = duringCall(() => {
+      opened.db
+        .update(receiptLines)
+        .set({ productId: chosen, matchSource: 'user' })
+        .where(eq(receiptLines.id, lineId))
+        .run();
+    });
+
+    await matchLines({
+      db: opened.db,
+      sqlite: opened.sqlite,
+      llm,
+      logger: stubLogger(),
+      receiptId,
+    });
+
+    expect(getLine(lineId)).toMatchObject({ productId: chosen, matchSource: 'user' });
+    expect(opened.db.select().from(products).all()).toHaveLength(1);
+  });
+
+  it('sends up to 3000 known product names', async () => {
+    opened = createDb();
+    for (let i = 1; i <= 3001; i += 1) {
+      insertProduct(`Kjent vare ${i}`);
+    }
+    const receiptId = insertReceipt();
+    insertLine(receiptId, 1, 'ITEM 1');
+    const llm = new FakeLlmClient([matchesEchoingBatch]);
+
+    await matchLines({
+      db: opened.db,
+      sqlite: opened.sqlite,
+      llm,
+      logger: stubLogger(),
+      receiptId,
+    });
+
+    expect(llm.requests[0]?.userText.match(/Kjent vare \d+/g)).toHaveLength(3000);
+  });
+});

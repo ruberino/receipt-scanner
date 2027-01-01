@@ -387,3 +387,22 @@ describe('crash recovery', () => {
     expect(app.receiptProcessor.queueLength()).toBe(0);
   });
 });
+
+describe('POST /api/receipts/:id/rematch on an unfinished receipt (T51)', () => {
+  it('gives 409 and calls no model', async () => {
+    const llm = new FakeLlmClient([]);
+    app = createTestApp({ llmClient: llm });
+    const cookie = await loginCookie(app);
+    const id = await uploadReceipt(app, cookie);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/receipts/${id}/rematch`,
+      headers: { cookie },
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.message).toBe('Kvitteringen er ikke ferdig behandlet');
+    expect(llm.requests).toHaveLength(0);
+  });
+});

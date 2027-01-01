@@ -1037,6 +1037,23 @@ Tests: one image pasted; the empty-name fallback; text only; a mixed paste; the 
 
 ---
 
+## T51 — Data holder seg konsistente
+
+Goal: corrections, merges, suppressed products and misread dates no longer fail a scan or silently lose what the household decided.
+
+Files: `src/server/domain/matching.ts`, `merge.ts`, `extraction.ts`, `productStats.ts`, `src/server/llm/proposeList.ts`, the receipts, suggestions and shopping list routes, the receipt processor, `ReceiptPage.tsx`, tests, `docs/architecture.md`, `docs/adr/0019-product-groups-fold-variants.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- An alias or a manual product set while the matching call is in flight wins, and the scan does not fail; `rematch` answers `409` unless the receipt is `done`.
+- Up to 3 000 known product names are sent to the matching call.
+- Merge moves variants (one level kept), shopping list items and dismissals to the target.
+- A proposal cannot bring back a suppressed product as a new item.
+- A future-dated receipt does not count as "last bought" for suggestions; a date more than 180 days before upload gets `OLD_DATE`.
+- The five checks pass in the container; no extraction eval (no prompt, model or LLM schema change).
+
+Tests: red first for each criterion.
+
 ## T45 — En størrelsesvakt som faktisk begrenser
 
 Goal: the proposal context's size guard bounds what it claims to bound, and its log line says something true — issue #15, filed after the T37 real-data check, where the guard fired and the narrowing changed nothing.

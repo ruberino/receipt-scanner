@@ -673,3 +673,22 @@ describe('POSSIBLE_DUPLICATE without a pointer', () => {
     expect(response.json().possibleDuplicateOf).toBe(original);
   });
 });
+
+describe('PATCH /api/receipts/:id OLD_DATE (T51)', () => {
+  it('sets and clears OLD_DATE against the upload date', async () => {
+    app = createTestApp({ now: () => new Date('2027-06-01T12:00:00.000Z') });
+    cookie = await loginCookie(app);
+    const id = insertDoneReceipt();
+    insertItemLine(id);
+    const patch = (purchasedAt: string) =>
+      app!.inject({
+        method: 'PATCH',
+        url: `/api/receipts/${id}`,
+        payload: { purchasedAt },
+        headers: { cookie },
+      });
+
+    expect((await patch('2025-09-03')).json().warnings).toContain('OLD_DATE');
+    expect((await patch('2026-09-01')).json().warnings).not.toContain('OLD_DATE');
+  });
+});
