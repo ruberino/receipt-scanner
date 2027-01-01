@@ -215,6 +215,7 @@ describe('aggregateMetrics', () => {
   it('returns zeros for an empty set instead of dividing by zero', () => {
     expect(aggregateMetrics([])).toEqual({
       receiptCount: 0,
+      failureCount: 0,
       dateMatchRate: 0,
       storeMatchRate: 0,
       totalWithin1krRate: 0,

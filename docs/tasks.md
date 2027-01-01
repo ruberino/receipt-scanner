@@ -940,6 +940,23 @@ Tests: linking rule with fixed dates; comparison with product and name matches, 
 
 ---
 
+## T58 — Én feilet kvittering stopper ikke evalen
+
+Goal: a receipt that fails to extract is recorded in the eval results instead of aborting the run (issue #5).
+
+Files: `eval/run.ts`, `eval/metrics.ts`, `eval/README.md`, `test/eval/`, `docs/architecture.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- A failed extraction gives a row with every metric missed and an `error` with stage and user message, never receipt content; the other receipts still run.
+- The results file is written, `aggregate.failureCount` counts the failures, and the command exits non-zero.
+- `model` is right when the first receipt fails.
+- The five checks pass in the container.
+
+Tests: fake client only; the real eval is not run.
+
+---
+
 ## T40 — Varegrupper, one product with its variants
 
 Goal: two flavours of the same product (e.g. two yoghurt flavours) can be grouped so the engine, the list, the AI proposal and Handleturen work on the group's combined habit, while the receipt keeps the exact variant bought.

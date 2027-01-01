@@ -3,14 +3,16 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
 import { loadConfig, type KimiReasoningEffort, type LlmProvider } from '../src/server/config.ts';
+import { ExtractionError } from '../src/server/lib/errors.ts';
 import { normaliseImage } from '../src/server/lib/images.ts';
 import { runExtraction } from '../src/server/llm/extractReceipt.ts';
 import { EXTRACT_PROMPT_VERSION } from '../src/server/llm/prompts/extractReceipt.prompt.ts';
-import { createLlmClient } from '../src/server/llm/OpenAiCompatibleClient.ts';
+import { activeModels, createLlmClient } from '../src/server/llm/OpenAiCompatibleClient.ts';
 import type { LlmClient } from '../src/server/llm/LlmClient.ts';
 import {
   aggregateMetrics,
   computeReceiptMetrics,
+  failedReceiptMetrics,
   type AggregateMetrics,
   type ExpectedReceipt,
   type ReceiptMetrics,
@@ -34,6 +36,8 @@ type ReceiptResultRow = ReceiptMetrics & {
   promptTokens: number;
   completionTokens: number;
   durationMs: number;
+  /** Set when the receipt could not be extracted: the stage and the Norwegian user message. */
+  error?: string;
 };
 
 export type EvalResults = {
@@ -96,9 +100,21 @@ async function extractPhoto(llm: LlmClient, photoPath: string) {
   return runExtraction(llm, normalised.bytes);
 }
 
+/** Built from the user message or the error's class only: an error's own text and cause can quote
+ * what was read off the receipt, and the results file is committed. */
+function describeFailure(error: unknown): string {
+  if (error instanceof ExtractionError) {
+    return `${error.stage}: ${error.userMessage}`;
+  }
+  const name = error instanceof Error ? error.name : typeof error;
+  return `extraction: Ukjent feil under lesing (${name})`;
+}
+
 export type RunEvalOptions = {
   llm: LlmClient;
   provider: LlmProvider;
+  /** The configured model, used in the results when no call answered with one. */
+  model: string;
   /** `null` when `provider` takes no reasoning effort setting here (grok); T27, T47. */
   reasoningEffort: KimiReasoningEffort | null;
   receiptsDir?: string;
@@ -121,23 +137,32 @@ export async function runEval(options: RunEvalOptions): Promise<EvalResults> {
   }
 
   const rows: ReceiptResultRow[] = [];
-  let model = '';
+  let answeredModel: string | undefined;
   for (const pair of pairs) {
     const expected = await loadExpected(pair.expectedPath);
     const startedAt = Date.now();
-    const extraction = await extractPhoto(options.llm, pair.photoPath);
-    const durationMs = Date.now() - startedAt;
-    model = extraction.model;
-
-    const metrics = computeReceiptMetrics(expected, extraction.result);
-    rows.push({
-      filename: pair.filename,
-      ...metrics,
-      promptTokens: extraction.usage.promptTokens,
-      completionTokens: extraction.usage.completionTokens,
-      durationMs,
-    });
+    try {
+      const extraction = await extractPhoto(options.llm, pair.photoPath);
+      answeredModel ??= extraction.model;
+      rows.push({
+        filename: pair.filename,
+        ...computeReceiptMetrics(expected, extraction.result),
+        promptTokens: extraction.usage.promptTokens,
+        completionTokens: extraction.usage.completionTokens,
+        durationMs: Date.now() - startedAt,
+      });
+    } catch (error) {
+      rows.push({
+        filename: pair.filename,
+        ...failedReceiptMetrics(expected),
+        promptTokens: 0,
+        completionTokens: 0,
+        durationMs: Date.now() - startedAt,
+        error: describeFailure(error),
+      });
+    }
   }
+  const model = answeredModel ?? options.model;
 
   printTable(rows);
   const aggregate = aggregateMetrics(rows);
@@ -176,6 +201,7 @@ function printTable(rows: ReceiptResultRow[]): void {
       lineCountDiff: row.lineCountDiff,
       tokens: row.promptTokens + row.completionTokens,
       durationMs: row.durationMs,
+      error: row.error ?? '',
     })),
   );
 }
@@ -183,12 +209,18 @@ function printTable(rows: ReceiptResultRow[]): void {
 function printAggregate(aggregate: AggregateMetrics): void {
   console.log('\nAggregate:');
   console.log(`  receipts:            ${aggregate.receiptCount}`);
+  console.log(`  failures:            ${aggregate.failureCount}`);
   console.log(`  dateMatchRate:       ${(aggregate.dateMatchRate * 100).toFixed(1)}%`);
   console.log(`  storeMatchRate:      ${(aggregate.storeMatchRate * 100).toFixed(1)}%`);
   console.log(`  totalWithin1krRate:  ${(aggregate.totalWithin1krRate * 100).toFixed(1)}%`);
   console.log(`  meanItemRecall:      ${(aggregate.meanItemRecall * 100).toFixed(1)}%`);
   console.log(`  meanPriceAccuracy:   ${(aggregate.meanPriceAccuracy * 100).toFixed(1)}%`);
   console.log(`  meanAbsLineCountDiff: ${aggregate.meanAbsLineCountDiff.toFixed(2)}`);
+}
+
+/** Non-zero when a receipt failed, so a script notices. */
+export function exitCodeFor(results: EvalResults): number {
+  return results.aggregate.failureCount > 0 ? 1 : 0;
 }
 
 /**
@@ -216,6 +248,7 @@ export async function bootstrapExpected(llm: LlmClient, photoPath: string): Prom
 function buildRealLlmClient(): {
   llm: LlmClient;
   provider: LlmProvider;
+  model: string;
   reasoningEffort: KimiReasoningEffort | null;
 } {
   const config = loadConfig();
@@ -223,6 +256,7 @@ function buildRealLlmClient(): {
   return {
     llm: createLlmClient(config, logger),
     provider: config.llmProvider,
+    model: activeModels(config).model,
     reasoningEffort: config.llmProvider === 'kimi' ? config.kimiReasoningEffort : null,
   };
 }
@@ -256,8 +290,9 @@ async function main(): Promise<void> {
     return;
   }
 
-  const { llm, provider, reasoningEffort } = buildRealLlmClient();
-  await runEval({ llm, provider, reasoningEffort });
+  const { llm, provider, model, reasoningEffort } = buildRealLlmClient();
+  const results = await runEval({ llm, provider, model, reasoningEffort });
+  process.exitCode = exitCodeFor(results);
 }
 
 const isMainModule =

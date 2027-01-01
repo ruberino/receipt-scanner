@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FakeLlmClient } from '../../src/server/llm/FakeLlmClient.ts';
 import type { JsonCompletionResult } from '../../src/server/llm/LlmClient.ts';
-import { bootstrapExpected, runEval } from '../../eval/run.ts';
+import { bootstrapExpected, exitCodeFor, runEval } from '../../eval/run.ts';
+import { ExtractionError } from '../../src/server/lib/errors.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_PHOTO = path.resolve(here, '..', 'fixtures', 'images', 'receipt-small.jpg');
@@ -79,6 +80,7 @@ describe('runEval', () => {
     const results = await runEval({
       llm,
       provider: 'kimi',
+      model: 'kimi-k3.1-pro',
       reasoningEffort: 'low',
       receiptsDir,
       resultsDir,
@@ -127,6 +129,7 @@ describe('runEval', () => {
     await runEval({
       llm,
       provider: 'kimi',
+      model: 'kimi-k3.1-pro',
       reasoningEffort: 'high',
       receiptsDir,
       resultsDir,
@@ -145,6 +148,7 @@ describe('runEval', () => {
     const results = await runEval({
       llm,
       provider: 'grok',
+      model: 'grok-4.6',
       reasoningEffort: null,
       receiptsDir,
       resultsDir,
@@ -157,6 +161,103 @@ describe('runEval', () => {
     expect(await readdir(resultsDir)).toEqual(['2026-09-10-v1-grok-4.6.json']);
   });
 
+  async function addReceipts(...names: string[]) {
+    for (const name of names) {
+      await copyFile(FIXTURE_PHOTO, path.join(receiptsDir, name));
+      await writeFile(path.join(receiptsDir, `${name}.expected.json`), basicExpectedJson());
+    }
+  }
+
+  function evalWith(llm: FakeLlmClient) {
+    return runEval({
+      llm,
+      provider: 'kimi',
+      model: 'configured-model',
+      reasoningEffort: 'low',
+      receiptsDir,
+      resultsDir,
+      promptVersion: 1,
+      now: () => new Date('2026-09-10T00:00:00.000Z'),
+    });
+  }
+
+  it('records a receipt that fails to extract, runs the rest and writes the results', async () => {
+    await addReceipts('a.jpg', 'b.jpg', 'c.jpg');
+    const llm = new FakeLlmClient([
+      fakeCompletion(BASIC_EXTRACTION),
+      () => {
+        throw new ExtractionError(
+          'Lesetjenesten er utilgjengelig, prøv igjen senere',
+          'extraction',
+          {
+            cause: new Error('LETTMELK 100'),
+          },
+        );
+      },
+      fakeCompletion(BASIC_EXTRACTION),
+    ]);
+
+    const results = await evalWith(llm);
+
+    expect(results.receipts.map((row) => row.filename)).toEqual(['a.jpg', 'b.jpg', 'c.jpg']);
+    expect(results.receipts[1]).toEqual({
+      filename: 'b.jpg',
+      dateMatch: false,
+      storeMatch: false,
+      totalWithin1kr: false,
+      itemRecall: 0,
+      priceAccuracy: 0,
+      lineCountDiff: -2,
+      promptTokens: 0,
+      completionTokens: 0,
+      durationMs: expect.any(Number),
+      error: 'extraction: Lesetjenesten er utilgjengelig, prøv igjen senere',
+    });
+    expect(results.aggregate).toMatchObject({ receiptCount: 3, failureCount: 1 });
+    expect(results.model).toBe('kimi-k3.1-pro');
+    expect(exitCodeFor(results)).toBe(1);
+    const written = await readFile(
+      path.join(resultsDir, '2026-09-10-v1-kimi-k3.1-pro-low.json'),
+      'utf-8',
+    );
+    expect(JSON.parse(written)).toEqual(results);
+    expect(written).not.toContain('LETTMELK');
+  });
+
+  it('takes the model from a later receipt when the first one fails', async () => {
+    await addReceipts('a.jpg', 'b.jpg');
+    const llm = new FakeLlmClient([fakeCompletion('not json'), fakeCompletion(BASIC_EXTRACTION)]);
+
+    const results = await evalWith(llm);
+
+    expect(results.model).toBe('kimi-k3.1-pro');
+    expect(await readdir(resultsDir)).toEqual(['2026-09-10-v1-kimi-k3.1-pro-low.json']);
+  });
+
+  it('names the configured model when every receipt fails', async () => {
+    await addReceipts('a.jpg');
+    const llm = new FakeLlmClient([
+      () => {
+        throw new TypeError('LETTMELK 100');
+      },
+    ]);
+
+    const results = await evalWith(llm);
+
+    expect(results.model).toBe('configured-model');
+    expect(results.receipts[0]?.error).toBe('extraction: Ukjent feil under lesing (TypeError)');
+    expect(await readdir(resultsDir)).toEqual(['2026-09-10-v1-configured-model-low.json']);
+  });
+
+  it('exits zero when no receipt failed', async () => {
+    await addReceipts('a.jpg');
+
+    const results = await evalWith(new FakeLlmClient([fakeCompletion(BASIC_EXTRACTION)]));
+
+    expect(results.aggregate.failureCount).toBe(0);
+    expect(exitCodeFor(results)).toBe(0);
+  });
+
   it('returns no receipts and writes nothing when no photo has a matching .expected.json', async () => {
     await copyFile(FIXTURE_PHOTO, path.join(receiptsDir, 'a.jpg'));
 
@@ -164,6 +265,7 @@ describe('runEval', () => {
     const results = await runEval({
       llm,
       provider: 'kimi',
+      model: 'kimi-k3.1-pro',
       reasoningEffort: 'low',
       receiptsDir,
       resultsDir,
@@ -179,6 +281,7 @@ describe('runEval', () => {
     const results = await runEval({
       llm,
       provider: 'kimi',
+      model: 'kimi-k3.1-pro',
       reasoningEffort: 'low',
       receiptsDir: path.join(dir, 'does-not-exist'),
       resultsDir,
@@ -246,6 +349,7 @@ describe('bootstrapExpected', () => {
     const results = await runEval({
       llm: runLlm,
       provider: 'kimi',
+      model: 'kimi-k3.1-pro',
       reasoningEffort: 'low',
       receiptsDir,
       resultsDir,
