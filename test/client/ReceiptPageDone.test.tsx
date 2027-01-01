@@ -57,6 +57,7 @@ function baseReceipt(overrides: Partial<ReceiptDetail> = {}): ReceiptDetail {
     shoppingList: null,
     imageUrl: '/api/receipts/1/image',
     hasImage: true,
+    imported: false,
     lines: [
       {
         id: 1,
@@ -394,6 +395,22 @@ describe('ReceiptPage — done state', () => {
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noreferrer');
     }
+  });
+
+  it('shows no picture and no picture button for a receipt without an image', () => {
+    mockReceipt(baseReceipt({ hasImage: false }));
+    renderReceiptPage();
+
+    expect(screen.queryByRole('img', { name: 'Kvitteringsbilde' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vis bilde' })).not.toBeInTheDocument();
+  });
+
+  it('offers no re-read for an imported receipt, with its image still shown', () => {
+    mockReceipt(baseReceipt({ imported: true }));
+    renderReceiptPage();
+
+    expect(screen.queryByRole('button', { name: 'Les på nytt' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Vis bilde' })).toBeInTheDocument();
   });
 
   it('hides the image panel by default and toggles it with "Vis bilde"/"Skjul bilde" (T35)', async () => {

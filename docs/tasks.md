@@ -1106,6 +1106,24 @@ The claim that a Shortcut cannot send `Cookie` is inferred from NSURLSession's r
 
 ---
 
+## T63 — Importer digitale kvitteringer
+
+Goal: a receipt fetched as data gets the same matching, warnings and shopping list link as a scanned one, per ADR-0026.
+
+Files: `src/server/routes/receiptImport.ts`, `src/server/domain/importReceipt.ts`, `src/shared/schemas.ts`, `app.ts`, the receipts route, `ReceiptPage.tsx`, tests, `docs/architecture.md`, `docs/adr/0026-receipt-import.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- `POST /api/receipts/import` answers `401` without the cookie, and `400` for lines that miss the total by more than 1 øre or a date in the future.
+- A known source and ref, or the same purchase photographed, answers `200 exists` and changes nothing; another ref is another purchase, and concurrent calls create one receipt.
+- A new receipt is `done` with its lines and image, matched and linked to the list; a matching failure leaves `MATCHING_FAILED`.
+- A receipt without an image shows no picture.
+- An imported receipt gets no `TOTAL_MISMATCH` for lines that add up, whatever their kinds, and no `OLD_DATE`, also after editing.
+- An imported receipt, also one written with SQL, has no `Les på nytt`, and scanning it answers `409`.
+- The five checks pass in the container; no extraction eval (no prompt, model or LLM schema change).
+
+Tests: red first for each criterion.
+
 ## T53 — The pages read well on a phone
 
 Goal: at 375 px with a large household's data, what is used most is on the first screen and nothing passes the page margin.
