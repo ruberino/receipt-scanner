@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PRICE_STORES, type PriceCheck as PriceCheckResult } from '../../shared/priceCheck.ts';
 import { formatOre } from '../../shared/money.ts';
+import { formatShortDate } from '../lib/format.ts';
 import type { ShoppingListItem } from '../../shared/schemas.ts';
 import { fetchJson } from '../api/client.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
@@ -20,13 +21,18 @@ function FetchingLabel() {
 
 type Item = PriceCheckResult['items'][number];
 
-function ItemPrices({ item }: { item: Item & { match: NonNullable<Item['match']> } }) {
+function ItemPrices({ item }: { item: Item }) {
   const { match, quantity } = item;
-  const prices = PRICE_STORES.flatMap((store) => {
-    const price = match.prices[store];
+  const online = PRICE_STORES.flatMap((store) => {
+    const price = match?.prices[store] ?? null;
     return price === null ? [] : [`${store} ${formatOre(price)}`];
   });
-  const note = [match.approximate ? 'omtrent' : null, match.byWeight ? 'vektvare' : null]
+  const paid = (item.receiptPrices ?? []).map(({ store, ore, date, approximate }) => {
+    const when = formatShortDate(date);
+    return `${store} ${formatOre(ore)} (${approximate ? `omtrent, ${when}` : when})`;
+  });
+  const prices = [...online, ...paid];
+  const note = [match?.approximate ? 'omtrent' : null, match?.byWeight ? 'vektvare' : null]
     .filter((part) => part !== null)
     .join(', ');
 
@@ -34,21 +40,26 @@ function ItemPrices({ item }: { item: Item & { match: NonNullable<Item['match']>
     <li className="py-2 break-words">
       <p>
         {item.name}
-        {quantity > 1 && !match.byWeight && <span className="meta sep">{quantity} stk</span>}
+        {quantity > 1 && !match?.byWeight && <span className="meta sep">{quantity} stk</span>}
       </p>
-      <p className="meta">{note === '' ? match.name : `${note}: ${match.name}`}</p>
+      {match && <p className="meta">{note === '' ? match.name : `${note}: ${match.name}`}</p>}
       <p className="meta">{prices.length > 0 ? prices.join(' · ') : 'Ingen pris'}</p>
     </li>
   );
 }
 
+function fromReceipts({ from, to }: { from: string; to: string }): string {
+  const first = formatShortDate(from);
+  const span = from === to ? first : `${first} – ${formatShortDate(to)}`;
+  return `Fra kvitteringene, kjøpt ${span}`;
+}
+
 function Result({ result }: { result: PriceCheckResult }) {
-  const matched = result.items.flatMap((item) =>
-    item.match ? [{ ...item, match: item.match }] : [],
+  const unmatched = result.items.filter((item) => item.match === null && !item.receiptPrices);
+  const byWeight = result.items.filter((item) => item.match?.byWeight);
+  const byPiece = result.items.filter(
+    (item) => !unmatched.includes(item) && !byWeight.includes(item),
   );
-  const unmatched = result.items.filter((item) => item.match === null);
-  const byPiece = matched.filter((item) => !item.match.byWeight);
-  const byWeight = matched.filter((item) => item.match.byWeight);
   const cheapest = result.stores[0]?.comparableOre;
   const comparedStores = result.stores.filter((store) => store.comparableOre !== null).length;
 
@@ -85,6 +96,7 @@ function Result({ result }: { result: PriceCheckResult }) {
                   {store.itemCount === 1 ? 'vare' : 'varer'}
                   {store.comparableOre === null && ', for få til å sammenligne'}
                 </p>
+                {store.bought && <p className="meta">{fromReceipts(store.bought)}</p>}
               </li>
             ))}
           </ul>

@@ -157,6 +157,7 @@ receipt-scanner/
         suggestions.ts       computeSuggestions(histories, today): pure function
         merge.ts             mergeProducts()
         priceCheck.ts        checkPrices(): matches unchecked list items to store products and sums per store (T55, ADR-0022)
+        receiptPrices.ts     receiptPrices(): what the household last paid per chain the price service cannot price (T60, ADR-0024)
         receiptWarnings.ts   computeLineSum(), hasUnmatchedItemLine(): shared by receipts.ts and receiptLines.ts
         proposalContext.ts   buildProposalContext(...): pure given its inputs; serialises history, calendar and list state for the propose call (T37)
         tripLink.ts          findTripList(purchaseDate, candidates): pure; the automatic receipt-to-list linking rule (T39, ADR-0018)
@@ -522,6 +523,7 @@ A parent product (T40, ADR-0019) is an ordinary row among the known product name
 
 - `PATCH /api/receipt-lines/:id` with `{ productId }` or `{ newProductName, category? }` sets `product_id`, `match_source = 'user'`, and upserts the alias `normalizeText(raw_text) → product_id` with `source = 'user'`, replacing any LLM alias.
 - `PATCH /api/receipt-lines/:id` with `{ totalOre?, quantity?, unitPriceOre?, kind? }` (T29) corrects what the model got wrong on a line, and `DELETE /api/receipt-lines/:id` removes a line entirely; both recompute `TOTAL_MISMATCH` and `UNMATCHED_LINES` in the same transaction, only when the receipt is `done`.
+- A `PATCH` that changes `totalOre` without `unitPriceOre` sets the unit price to `round(totalOre / quantity)` when the quantity is a whole number over 0, otherwise `null` (T60).
 - `POST /api/products/:id/merge { intoProductId }` moves all lines, aliases, shopping list items and dismissals from the source to the target, adds the source name as an alias of the target, and deletes the source. The source's variants move to the target, or to the target's parent when the target is itself a variant; a target that was a variant of the source loses its parent.
 - `PATCH /api/products/:id` renames (uniqueness on `name_normalized`), sets category, or toggles `suppressed`.
 
@@ -742,6 +744,9 @@ type ShoppingListProposal = {
 With a price service configured (ADR-0022), an open list also has `Sjekk pris`.
 It reads `Henter priser … (x s)` while pending, then lists the stores cheapest first with the comparable sum, `Billigst` in text and `Gjelder n av m varer`; a store with too few of the items is listed last without that sum.
 Goods sold by weight and unmatched items are listed apart, and a collapsed `Vare for vare` has the matched name, `omtrent` when approximate, and each price.
+
+Kiwi is one more store in that list, priced from the household's own receipts (T60, ADR-0024): its row reads `Fra kvitteringene, kjøpt 3. nov. – 28. des.` and each of its prices has the purchase date, with `omtrent` for another variant.
+In `PriceCheck` this adds `'Kiwi'` to `stores[].store`, `stores[].bought?: { from, to }` on that row and `items[].receiptPrices?: { store, ore, date, approximate }[]`; all are absent when the receipts have no price.
 
 Bottom navigation: Handleliste (`/`), Skann (`/scan`), Kvitteringer (`/receipts`), Varer (`/products`).
 

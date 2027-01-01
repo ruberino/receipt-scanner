@@ -32,6 +32,11 @@ function toReceiptLineResponse(
   };
 }
 
+/** The price per piece a corrected total implies; a weight or volume implies none. */
+function unitPriceFrom(totalOre: number, quantity: number): number | null {
+  return Number.isInteger(quantity) && quantity > 0 ? Math.round(totalOre / quantity) : null;
+}
+
 /** Recomputes TOTAL_MISMATCH and UNMATCHED_LINES from the current lines, leaving every other
  * warning alone; bumps `updated_at` (T29, same rule PATCH /api/receipts/:id and T25 use). */
 function recomputeLineWarnings(
@@ -100,6 +105,8 @@ export default async function receiptLinesRoutes(app: FastifyInstance): Promise<
         }
         if (body.unitPriceOre !== undefined) {
           updates.unitPriceOre = body.unitPriceOre;
+        } else if (body.totalOre !== undefined && body.totalOre !== line.totalOre) {
+          updates.unitPriceOre = unitPriceFrom(body.totalOre, body.quantity ?? line.quantity);
         }
         if (body.kind !== undefined) {
           updates.kind = body.kind;

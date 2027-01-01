@@ -1,6 +1,11 @@
 import { and, eq, or } from 'drizzle-orm';
 import { normalizeText } from '../../shared/normalize.ts';
-import { PRICE_STORES, type PriceCheck, type PriceStore } from '../../shared/priceCheck.ts';
+import {
+  PRICE_STORES,
+  RECEIPT_CHAINS,
+  type PriceCheck,
+  type PriceStore,
+} from '../../shared/priceCheck.ts';
 import type { AppDatabase } from '../db/client.ts';
 import { products, receiptLines, receipts } from '../db/schema.ts';
 import {
@@ -9,6 +14,7 @@ import {
   type PriceHit,
   type PriceService,
 } from '../lib/priceService.ts';
+import { receiptPrices } from './receiptPrices.ts';
 
 const PARALLEL_SEARCHES = 4;
 const SEARCH_LIMIT_MS = 30_000;
@@ -27,7 +33,9 @@ export type PriceCheckItem = {
   quantityText: string | null;
 };
 
-type Found = { ean: string; approximate: boolean };
+type ReceiptText = { rawText: string; productId: number };
+
+type Found = { ean: string; approximate: boolean; askedProductId: number | null };
 
 /** "2 stk" → 2. A size such as "500 g" or "6-pk" is not a number of things, so it counts as one. */
 export function parseQuantity(quantityText: string | null): number {
@@ -42,9 +50,9 @@ export function parseQuantity(quantityText: string | null): number {
  * The receipt texts the household has bought the product as most often, ties by the latest purchase.
  * A group counts its variants' lines too (ADR-0019), except a suppressed variant's.
  */
-function commonReceiptTexts(db: AppDatabase, productId: number): string[] {
+function commonReceiptTexts(db: AppDatabase, productId: number): ReceiptText[] {
   const rows = db
-    .select({ rawText: receiptLines.rawText, date: receipts.purchasedAt })
+    .select({ rawText: receiptLines.rawText, date: receipts.purchasedAt, productId: products.id })
     .from(receiptLines)
     .innerJoin(receipts, eq(receipts.id, receiptLines.receiptId))
     .innerJoin(products, eq(products.id, receiptLines.productId))
@@ -60,14 +68,15 @@ function commonReceiptTexts(db: AppDatabase, productId: number): string[] {
     )
     .all();
 
-  const texts = new Map<string, { rawText: string; count: number; last: string }>();
+  const texts = new Map<string, ReceiptText & { count: number; last: string }>();
   for (const row of rows) {
     const key = normalizeText(row.rawText);
     const date = row.date ?? '';
-    const entry = texts.get(key) ?? { rawText: row.rawText, count: 0, last: '' };
+    const entry = texts.get(key) ?? { ...row, count: 0, last: '' };
     entry.count += 1;
     if (date >= entry.last) {
       entry.rawText = row.rawText;
+      entry.productId = row.productId;
       entry.last = date;
     }
     texts.set(key, entry);
@@ -75,24 +84,23 @@ function commonReceiptTexts(db: AppDatabase, productId: number): string[] {
 
   return [...texts.values()]
     .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))
-    .slice(0, RECEIPT_TEXTS_TRIED)
-    .map((text) => text.rawText);
+    .slice(0, RECEIPT_TEXTS_TRIED);
 }
 
 async function findProduct(
   search: (query: string) => Promise<PriceHit[]>,
-  receiptTexts: string[],
-  itemName: string,
+  receiptTexts: ReceiptText[],
+  item: PriceCheckItem,
 ): Promise<Found | null> {
-  for (const [index, receiptText] of receiptTexts.entries()) {
-    const wanted = normalizeText(receiptText);
-    const exact = (await search(receiptText)).find((hit) => normalizeText(hit.navn) === wanted);
+  for (const [index, { rawText, productId }] of receiptTexts.entries()) {
+    const wanted = normalizeText(rawText);
+    const exact = (await search(rawText)).find((hit) => normalizeText(hit.navn) === wanted);
     if (exact) {
-      return { ean: exact.ean, approximate: index > 0 };
+      return { ean: exact.ean, approximate: index > 0, askedProductId: productId };
     }
   }
-  const [top] = await search(itemName);
-  return top ? { ean: top.ean, approximate: true } : null;
+  const [top] = await search(item.name);
+  return top ? { ean: top.ean, approximate: true, askedProductId: item.productId } : null;
 }
 
 async function mapInParallel<T, R>(values: T[], limit: number, job: (value: T) => Promise<R>) {
@@ -121,23 +129,41 @@ function toOre(price: PricedProduct['priser'][PriceStore]): number | null {
   return price !== null && 'pris' in price ? Math.round(price.pris * 100) : null;
 }
 
+type Store = PriceCheck['stores'][number]['store'];
+
+const ALL_STORES: readonly Store[] = [...PRICE_STORES, ...RECEIPT_CHAINS];
+
+function boughtBetween(items: PriceCheck['items'], store: Store) {
+  const dates = items
+    .flatMap((item) => item.receiptPrices ?? [])
+    .filter((price) => price.store === store)
+    .map((price) => price.date)
+    .sort();
+  const [from] = dates;
+  const to = dates.at(-1);
+  return from && to ? { bought: { from, to } } : {};
+}
+
 function summarise(items: PriceCheck['items']) {
-  const countable = items.flatMap((item) =>
-    item.match && !item.match.byWeight
-      ? [{ quantity: item.quantity, prices: item.match.prices }]
-      : [],
-  );
-  const counts = PRICE_STORES.map((store) => ({
+  const counted = items.filter((item) => !item.match?.byWeight);
+  const countable = counted.map((item) => ({
+    quantity: item.quantity,
+    prices: Object.fromEntries([
+      ...Object.entries(item.match?.prices ?? {}),
+      ...(item.receiptPrices ?? []).map((price) => [price.store, price.ore]),
+    ]) as Partial<Record<Store, number | null>>,
+  }));
+  const counts = ALL_STORES.map((store) => ({
     store,
-    itemCount: countable.filter((item) => item.prices[store] !== null).length,
+    itemCount: countable.filter((item) => (item.prices[store] ?? null) !== null).length,
   })).filter(({ itemCount }) => itemCount > 0);
   const enough = Math.max(0, ...counts.map(({ itemCount }) => itemCount)) * COMPARABLE_SHARE;
   const isCompared = (itemCount: number) => itemCount >= enough;
   const compared = counts.filter(({ itemCount }) => isCompared(itemCount));
   const comparable = countable.filter((item) =>
-    compared.every(({ store }) => item.prices[store] !== null),
+    compared.every(({ store }) => (item.prices[store] ?? null) !== null),
   );
-  const sum = (rows: typeof countable, store: PriceStore) =>
+  const sum = (rows: typeof countable, store: Store) =>
     rows.reduce((total, row) => total + (row.prices[store] ?? 0) * row.quantity, 0);
 
   const stores = counts
@@ -146,6 +172,7 @@ function summarise(items: PriceCheck['items']) {
       comparableOre: isCompared(itemCount) ? sum(comparable, store) : null,
       totalOre: sum(countable, store),
       itemCount,
+      ...boughtBetween(counted, store),
     }))
     .sort((a, b) => (a.comparableOre ?? LAST) - (b.comparableOre ?? LAST));
 
@@ -160,6 +187,7 @@ export async function checkPrices(
   db: AppDatabase,
   service: PriceService,
   items: PriceCheckItem[],
+  today: string,
 ): Promise<PriceCheck> {
   const totalSignal = AbortSignal.timeout(TOTAL_LIMIT_MS);
   const searchSignal = AbortSignal.timeout(SEARCH_LIMIT_MS);
@@ -178,7 +206,7 @@ export async function checkPrices(
   const found = await mapInParallel(items, PARALLEL_SEARCHES, async (item) => {
     const receiptTexts = item.productId === null ? [] : commonReceiptTexts(db, item.productId);
     // A failure is recorded by `search`; the item is then reported without a price.
-    return findProduct(search, receiptTexts, item.name).catch(() => null);
+    return findProduct(search, receiptTexts, item).catch(() => null);
   });
   if (searches > 0 && failures.length === searches) {
     throw failures[0];
@@ -201,7 +229,12 @@ export async function checkPrices(
   const resultItems: PriceCheck['items'] = items.map((item, index) => {
     const hit = found[index];
     const product = hit ? priced.get(hit.ean) : undefined;
+    const paid =
+      item.productId === null || product?.vekt
+        ? []
+        : receiptPrices(db, item.productId, hit?.askedProductId ?? item.productId, today);
     return {
+      ...(paid.length > 0 ? { receiptPrices: paid } : {}),
       itemId: item.id,
       name: item.name,
       quantity: parseQuantity(item.quantityText),

@@ -380,6 +380,35 @@ describe('PATCH /api/receipt-lines/:id — amount, quantity and kind (T29)', () 
     expect(response.statusCode).toBe(409);
   });
 
+  it.each([
+    ['one piece', { quantity: 1 }, { totalOre: 5000 }, 5000],
+    ['three pieces', { quantity: 3 }, { totalOre: 5000 }, 1667],
+    ['a new quantity', { quantity: 1 }, { totalOre: 5000, quantity: 2 }, 2500],
+    ['a weight', { quantity: 1.135 }, { totalOre: 5000 }, null],
+    ['the same total', { quantity: 1 }, { totalOre: 4380 }, 1111],
+    ['its own unit price', { quantity: 1 }, { totalOre: 5000, unitPriceOre: 2222 }, 2222],
+    ['a quantity alone', { quantity: 1 }, { quantity: 2 }, 1111],
+  ])('keeps the unit price true to a corrected total: %s', async (_, line, payload, expected) => {
+    app = createTestApp();
+    const cookie = await loginCookie(app);
+    const receiptId = insertReceipt({ totalOre: 5000 });
+    const lineId = insertLine(receiptId, 'TINE LETTMELK 1L', {
+      ...line,
+      totalOre: 4380,
+      unitPriceOre: 1111,
+    });
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/receipt-lines/${lineId}`,
+      headers: { cookie },
+      payload,
+    });
+
+    expect(response.json().unitPriceOre).toBe(expected);
+    expect(getLine(lineId)?.unitPriceOre).toBe(expected);
+  });
+
   it('updates totalOre, quantity, unitPriceOre and kind, returning the updated line', async () => {
     app = createTestApp();
     const cookie = await loginCookie(app);

@@ -1073,6 +1073,25 @@ Tests: `test/server/priceCheck.test.ts` against a fake service on a local port, 
 
 ---
 
+## T60 — Kiwi in the price check, from the household's receipts
+
+Goal: `Sjekk pris` also shows Kiwi, with what the household last paid there, per ADR-0024.
+
+Files: `src/server/domain/receiptPrices.ts`, `src/server/domain/priceCheck.ts`, `src/server/routes/priceCheck.ts`, `src/server/routes/receiptLines.ts`, `src/shared/priceCheck.ts`, `src/client/components/PriceCheck.tsx`, docs and their tests.
+
+Acceptance criteria:
+
+- An unchecked item gets the unit price of a Kiwi item line from a `done` receipt at most 120 days old, not in the future and sold by the piece, for a product in its group.
+- Correcting a line's total also corrects its unit price.
+- A variant item takes its own price; otherwise the variant bought most often wins, then the latest purchase. Another product than the one asked about is marked approximate.
+- Kiwi is sorted and compared like the other stores, and always says the prices are from the receipts and how old they are.
+- Without such prices nothing about Kiwi is shown; goods sold by weight stay outside the sums.
+- Nothing more is sent to the price service.
+
+Tests: `test/server/priceCheck.test.ts`, `test/server/receiptLines.test.ts`, `test/client/PriceCheck.test.tsx`.
+
+---
+
 ## T43 — Opplasting fra iPhone-delingsmenyen (held)
 
 Held by the foreman on 2026-09-18, not ready to start.

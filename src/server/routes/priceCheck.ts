@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { todayInOslo } from '../../shared/dates.ts';
 import { shoppingListItems, shoppingLists } from '../db/schema.ts';
 import { checkPrices } from '../domain/priceCheck.ts';
 import { NotFoundError, PriceServiceError } from '../lib/errors.ts';
@@ -38,7 +39,8 @@ export default async function priceCheckRoutes(
       .all();
 
     const startedAt = Date.now();
-    const result = await checkPrices(app.db, service, items).catch((cause: unknown) => {
+    const today = todayInOslo(options.now());
+    const result = await checkPrices(app.db, service, items, today).catch((cause: unknown) => {
       throw new PriceServiceError({ cause });
     });
     request.log.info(

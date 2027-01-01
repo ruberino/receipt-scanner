@@ -143,4 +143,59 @@ describe('PriceCheck', () => {
 
     expect(await screen.findByText('Fikk ikke hentet priser')).toBeDefined();
   });
+
+  it('names the Kiwi prices as taken from the receipts, with their dates', async () => {
+    const receipt = (ore: number, date: string, approximate: boolean) => [
+      { store: 'Kiwi' as const, ore, date, approximate },
+    ];
+    const [eggs, bananas, cake] = RESULT.items as [
+      PriceCheckResult['items'][number],
+      PriceCheckResult['items'][number],
+      PriceCheckResult['items'][number],
+    ];
+    stubFetch('on', () =>
+      Response.json({
+        ...RESULT,
+        stores: [
+          ...RESULT.stores,
+          {
+            store: 'Kiwi',
+            comparableOre: 4600,
+            totalOre: 7600,
+            itemCount: 2,
+            bought: { from: '2026-11-03', to: '2026-12-28' },
+          },
+        ],
+        items: [
+          { ...eggs, receiptPrices: receipt(4600, '2026-12-28', false) },
+          bananas,
+          { ...cake, receiptPrices: receipt(3000, '2026-11-03', true) },
+        ],
+      }),
+    );
+    renderCheck();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sjekk pris' }));
+
+    expect(await screen.findByText('Fra kvitteringene, kjøpt 3. nov. – 28. des.')).toBeDefined();
+    expect(screen.getByText(/Meny 45,90 kr.*Kiwi 46,00 kr \(28\. des\.\)/)).toBeDefined();
+    expect(screen.getByText(/Kiwi 30,00 kr \(omtrent, 3\. nov\.\)/)).toBeDefined();
+    expect(screen.queryByText(/Fant ingen pris/)).toBeNull();
+  });
+
+  it('names one date once', async () => {
+    const store = {
+      store: 'Kiwi',
+      comparableOre: null,
+      totalOre: 100,
+      itemCount: 1,
+      bought: { from: '2026-12-28', to: '2026-12-28' },
+    };
+    stubFetch('on', () => Response.json({ ...RESULT, stores: [...RESULT.stores, store] }));
+    renderCheck();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sjekk pris' }));
+
+    expect(await screen.findByText('Fra kvitteringene, kjøpt 28. des.')).toBeDefined();
+  });
 });
