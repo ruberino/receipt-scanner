@@ -15,7 +15,7 @@ const STAPLE_WINDOW_DAYS = 26 * 7;
  * below: a new household still gets suggestions, an old one no longer lists one-offs. */
 const HISTORY_WEEKS_PER_REQUIRED_WEEK = 6;
 const MIN_REQUIRED_WEEKS = 2;
-const MAX_REQUIRED_WEEKS = 4;
+const MAX_REQUIRED_WEEKS = 6;
 /** A product is lapsed after `max(LAPSED_MIN_DAYS, LAPSED_MEDIAN_GAP_FACTOR * medianGap)` days. */
 const LAPSED_MIN_DAYS = 21;
 const LAPSED_MEDIAN_GAP_FACTOR = 2.5;

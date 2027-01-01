@@ -59,7 +59,7 @@ A shopping list is not live — it is a snapshot of what the engine proposed at 
 With a year of receipts the engine proposed more than a hundred products for one week, and products bought twice ever ranked above the weekly staples, because `daysSinceLast / medianGap` rewards being overdue, not being habitual.
 Ruben's decision: the list is the household's basic shopping list.
 
-- Eligibility: bought in at least `clamp(ceil(historyWeeks / 6), 2, 4)` distinct ISO weeks within the last 26 weeks. `historyWeeks` comes from the histories passed in, so the function stays pure and a new household still gets suggestions. This replaces "two distinct weeks ever".
+- Eligibility: bought in at least `clamp(ceil(historyWeeks / 6), 2, 6)` distinct ISO weeks within the last 26 weeks. `historyWeeks` comes from the histories passed in, so the function stays pure and a new household still gets suggestions. This replaces "two distinct weeks ever".
 - Lapsed: skipped when `daysSinceLast > max(21, 2.5 × medianGap)`, replacing `max(60, 3 × medianGap)`.
 - Ranking: distinct purchase weeks in the last 26 weeks, descending, then name. `score` is that count.
 - At most 40 suggestions.
