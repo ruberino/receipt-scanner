@@ -23,6 +23,9 @@ real extraction on each, prints a table and an aggregate, and writes
 suffix, since `KIMI_REASONING_EFFORT` changes results as much as the model does and two efforts
 must not overwrite each other's file.
 
+A receipt that fails to extract is a failed row, not a crash: every metric counts as missed, `lineCountDiff` is minus the expected item count, token counts are 0, and `error` holds the stage and the user message (for an unexpected error, its class name), never receipt content.
+The run goes on, the results file is written, `aggregate.failureCount` counts the failures, they are included in the rates and means, and the command exits non-zero.
+
 A photo with no matching `.expected.json` is skipped, not an error, so a folder half-annotated
 with ground truth still runs on the photos that are ready.
 

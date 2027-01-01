@@ -23,6 +23,18 @@ export type ReceiptMetrics = {
   lineCountDiff: number;
 };
 
+/** A receipt that could not be extracted counts as everything missed. */
+export function failedReceiptMetrics(expected: ExpectedReceipt): ReceiptMetrics {
+  return {
+    dateMatch: false,
+    storeMatch: false,
+    totalWithin1kr: false,
+    itemRecall: 0,
+    priceAccuracy: 0,
+    lineCountDiff: -expected.items.length,
+  };
+}
+
 function toOre(nok: number): number {
   return Math.round(nok * 100);
 }
@@ -115,6 +127,8 @@ export function computeReceiptMetrics(
 
 export type AggregateMetrics = {
   receiptCount: number;
+  /** Receipts that could not be extracted; they are included in the count and the rates. */
+  failureCount: number;
   dateMatchRate: number;
   storeMatchRate: number;
   totalWithin1krRate: number;
@@ -131,9 +145,10 @@ function rate(values: boolean[]): number {
   return values.length === 0 ? 0 : values.filter(Boolean).length / values.length;
 }
 
-export function aggregateMetrics(rows: ReceiptMetrics[]): AggregateMetrics {
+export function aggregateMetrics(rows: (ReceiptMetrics & { error?: string })[]): AggregateMetrics {
   return {
     receiptCount: rows.length,
+    failureCount: rows.filter((row) => row.error !== undefined).length,
     dateMatchRate: rate(rows.map((row) => row.dateMatch)),
     storeMatchRate: rate(rows.map((row) => row.storeMatch)),
     totalWithin1krRate: rate(rows.map((row) => row.totalWithin1kr)),

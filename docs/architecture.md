@@ -834,7 +834,7 @@ The database, including images, is replicated to the household S3 bucket only.
 | Job runner | Vitest + in-memory DB + `FakeLlmClient` | Status transitions, failure messages, `requeueUnfinished`, scan. |
 | API | Vitest + `app.inject()` | Every endpoint, including multipart upload with a fixture image, duplicate detection, auth. |
 | Client | Vitest + RTL | `downscaleImage` (mock canvas), `ProductPicker`, `ReceiptPage` states, `ShoppingListPage` suggestions preview, check-off (optimistic, reverts on failure), add item, complete, ScanPage multi-upload, `ReceiptsPage` rendering and pagination, `ProductsPage` search/filter, `ProductPage` rename/suppress/merge/alias delete, `ReceiptsPage`'s stats/history section (closed by default, both hooks disabled until opened). |
-| Extraction eval | `npm run eval:extraction`, real Kimi or Grok per `LLM_PROVIDER` | Real receipt photos under `eval/receipts/` with expected JSON; metrics per receipt and aggregate written to `eval/results/`. Run before merging any prompt, model or provider change. Costs real money; never runs in CI. |
+| Extraction eval | `npm run eval:extraction`, real Kimi or Grok per `LLM_PROVIDER` | Real receipt photos under `eval/receipts/` with expected JSON; metrics per receipt and aggregate written to `eval/results/`. A receipt that fails to extract is a failed row and the command exits non-zero (T58). Run before merging any prompt, model or provider change. Costs real money; never runs in CI. |
 
 Unit and API tests never call the network; `OpenAiCompatibleClient` is only exercised by the eval script.
 Any wrong extraction or wrong match seen in real use is added to the eval set or to the fixtures before it is fixed.
