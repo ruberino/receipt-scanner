@@ -1003,6 +1003,24 @@ Tests: two images in order; a non-image filtered with one toast; the file input 
 
 ---
 
+## T55 — Price check on the open shopping list
+
+Goal: a "Sjekk pris" button shows what the list costs at Oda, Meny, Spar and Joker, per ADR-0022.
+
+Files: `src/server/routes/priceCheck.ts`, `src/server/domain/priceCheck.ts`, `src/server/lib/priceService.ts`, `src/shared/priceCheck.ts`, `src/client/components/PriceCheck.tsx`, config, health, docs and their tests.
+
+Acceptance criteria:
+
+- Without `PRICE_API_URL` there is no button and the endpoint answers `404`.
+- An item is matched by an exact hit on one of its three most common receipt texts, otherwise approximately by its name, and is marked as such.
+- Quantities multiply the price; goods sold by weight are listed apart with their price and are in no sum.
+- The comparable sum covers only items every compared store has; a store with fewer than half as many of the items as the best store is shown with its own sum and not compared.
+- A price service that is down gives `502` with a Norwegian message.
+
+Tests: `test/server/priceCheck.test.ts` against a fake service on a local port, `test/client/PriceCheck.test.tsx`.
+
+---
+
 ## T43 — Opplasting fra iPhone-delingsmenyen (held)
 
 Held by the foreman on 2026-09-18, not ready to start.

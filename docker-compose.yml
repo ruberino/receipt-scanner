@@ -7,6 +7,9 @@ services:
     volumes:
       - data:/data
     env_file: .env
+    # Lets PRICE_API_URL reach a service on the host on Linux too; Docker Desktop has the name already.
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
 
 volumes:
   data:

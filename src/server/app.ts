@@ -23,6 +23,7 @@ import { activeModels, createLlmClient } from './llm/OpenAiCompatibleClient.ts';
 import type { LlmClient } from './llm/LlmClient.ts';
 import authPlugin from './plugins/auth.ts';
 import healthRoutes from './routes/health.ts';
+import priceCheckRoutes from './routes/priceCheck.ts';
 import productsRoutes from './routes/products.ts';
 import receiptLinesRoutes from './routes/receiptLines.ts';
 import receiptsRoutes from './routes/receipts.ts';
@@ -176,6 +177,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.register(healthRoutes, {
     version: readVersion(),
     replicationEnabled: config.litestreamBucket !== undefined,
+    priceCheckEnabled: config.priceApiUrl !== undefined,
     ...activeModels(config),
   });
   app.register(authPlugin, { config });
@@ -184,6 +186,10 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.register(productsRoutes);
   app.register(suggestionsRoutes, { now: options.now ?? (() => new Date()) });
   app.register(shoppingListsRoutes, { now: options.now ?? (() => new Date()) });
+  app.register(priceCheckRoutes, {
+    priceApiUrl: config.priceApiUrl,
+    now: options.now ?? (() => new Date()),
+  });
   app.register(statsRoutes, { now: options.now ?? (() => new Date()) });
 
   return app;

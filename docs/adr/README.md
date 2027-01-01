@@ -27,6 +27,7 @@ To change a decision, write a new ADR that supersedes the old one and link both 
 | [0019](0019-product-groups-fold-variants.md) | A parent product folds its variants | Accepted |
 | [0020](0020-subtractive-design-tokens.md) | Subtractive design with one set of tokens | Accepted |
 | [0021](0021-kimi-k3-reasoning-effort.md) | Kimi K3 with a reasoning effort, replacing the retired K2 series | Accepted |
+| [0022](0022-optional-external-price-service.md) | Price check through an optional external price service | Accepted |
 
 ## Template
 

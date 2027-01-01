@@ -71,6 +71,14 @@ export class ProposalFailedError extends AppError {
   }
 }
 
+/** The optional price service (ADR-0022) is down, too slow or answers something unexpected. */
+export class PriceServiceError extends AppError {
+  constructor(options: { cause: unknown }) {
+    super(502, 'INTERNAL', 'Fikk ikke hentet priser, prøv igjen senere');
+    this.cause = options.cause;
+  }
+}
+
 export type ExtractionStage = 'extraction' | 'matching' | 'proposal';
 
 /** A failed receipt job; `userMessage` is the Norwegian text stored on the receipt and shown in the UI. */

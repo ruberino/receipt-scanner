@@ -3,6 +3,8 @@ import type { FastifyInstance } from 'fastify';
 export type HealthRouteOptions = {
   version: string;
   replicationEnabled: boolean;
+  /** Whether `PRICE_API_URL` is set; the client hides the price check button when off (ADR-0022). */
+  priceCheckEnabled: boolean;
   /** The extraction/matching provider's model name (ADR-0015), so an operator can see which one is live. */
   model: string;
   /** The `purpose: 'propose'` provider's model name; equals `model` unless `LLM_PROVIDER_PROPOSE` is set (ADR-0017). */
@@ -19,6 +21,7 @@ export default async function healthRoutes(
     version: options.version,
     queueLength: app.receiptProcessor.queueLength(),
     replication: options.replicationEnabled ? 'on' : 'off',
+    priceCheck: options.priceCheckEnabled ? 'on' : 'off',
     model: options.model,
     proposalModel: options.proposalModel,
   }));
