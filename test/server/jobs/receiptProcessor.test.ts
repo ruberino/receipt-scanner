@@ -50,7 +50,7 @@ function fakeExtraction(overrides: Partial<JsonCompletionResult> = {}): JsonComp
   return {
     text: extractionText(),
     finishReason: 'stop',
-    model: 'kimi-k2.6',
+    model: 'kimi-k3.1-pro',
     usage: { promptTokens: 10, completionTokens: 5 },
     durationMs: 5,
     ...overrides,
@@ -71,7 +71,7 @@ function fakeMatch(): JsonCompletionResult {
       ],
     }),
     finishReason: 'stop',
-    model: 'kimi-k2.6',
+    model: 'kimi-k3.1-pro',
     usage: { promptTokens: 10, completionTokens: 5 },
     durationMs: 5,
   };

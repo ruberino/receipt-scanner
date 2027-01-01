@@ -1103,3 +1103,20 @@ Acceptance criteria:
 - Login, health and the client routes work as before.
 
 Tests: `test/server/auth.test.ts`.
+
+---
+
+## T47 — Kimi K3
+
+Goal: reading, matching and proposals work again after Moonshot retired the K2 series, per ADR-0021.
+
+Files: `src/server/config.ts`, `src/server/app.ts`, `src/server/llm/OpenAiCompatibleClient.ts`, `eval/run.ts`, `eval/README.md`, `.env.example`, `docs/architecture.md`, `docs/adr/0021-kimi-k3-reasoning-effort.md`, `docs/tasks.md`, their tests.
+
+Acceptance criteria:
+
+- `KIMI_MODEL` defaults to `kimi-k3.1-pro`, and a Kimi request carries `reasoning_effort` (default `low`) and no `thinking` field.
+- A Kimi request's `max_tokens` is the caller's budget plus the reasoning headroom; the Grok request body is unchanged.
+- A leftover `KIMI_THINKING` is ignored; a `kimi-k2*` model in use logs a `warn` at start-up.
+- The five checks pass in the container; no extraction eval (exception recorded in ADR-0021).
+
+Tests: request body per provider; config defaults and the ignored variable; the warning with Kimi in use and not in use.

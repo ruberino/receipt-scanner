@@ -13,8 +13,8 @@ describe('GET /api/health', () => {
       version: expect.any(String),
       queueLength: 0,
       replication: 'off',
-      model: 'kimi-k2.6',
-      proposalModel: 'kimi-k2.6',
+      model: 'kimi-k3.1-pro',
+      proposalModel: 'kimi-k3.1-pro',
     });
 
     await app.close();
@@ -37,7 +37,7 @@ describe('GET /api/health', () => {
 
     const response = await app.inject({ method: 'GET', url: '/api/health' });
 
-    expect(response.json()).toMatchObject({ model: 'grok-4.6', proposalModel: 'kimi-k2.6' });
+    expect(response.json()).toMatchObject({ model: 'grok-4.6', proposalModel: 'kimi-k3.1-pro' });
 
     await app.close();
   });

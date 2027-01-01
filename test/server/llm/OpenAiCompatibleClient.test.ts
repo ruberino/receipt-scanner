@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../../../src/server/config.ts';
 import { ExtractionError } from '../../../src/server/lib/errors.ts';
 import {
+  KIMI_REASONING_HEADROOM_TOKENS,
   OpenAiCompatibleClient,
   activeModels,
   buildRequestBody,
@@ -34,17 +35,18 @@ const baseEnv: Record<string, string> = {
 };
 
 describe('buildRequestBody', () => {
-  it('puts the system message first, model, response_format, max_tokens and thinking as documented, with no temperature', () => {
+  it('puts the system message first, model, response_format, max_tokens and reasoning_effort as documented, with no temperature', () => {
     const body = buildRequestBody(baseRequest, {
       provider: 'kimi',
-      model: 'kimi-k2.6',
-      thinking: 'disabled',
+      model: 'kimi-k3.1-pro',
+      reasoningEffort: 'low',
     });
 
-    expect(body.model).toBe('kimi-k2.6');
+    expect(body.model).toBe('kimi-k3.1-pro');
     expect(body.response_format).toEqual({ type: 'json_object' });
-    expect(body.max_tokens).toBe(6000);
-    expect(body.thinking).toEqual({ type: 'disabled' });
+    expect(body.max_tokens).toBe(6000 + KIMI_REASONING_HEADROOM_TOKENS);
+    expect(body.reasoning_effort).toBe('low');
+    expect(body).not.toHaveProperty('thinking');
     expect(body).not.toHaveProperty('temperature');
     expect(body.messages[0]).toEqual({ role: 'system', content: baseRequest.system });
   });
@@ -57,8 +59,8 @@ describe('buildRequestBody', () => {
 
     const body = buildRequestBody(withImage, {
       provider: 'kimi',
-      model: 'kimi-k2.6',
-      thinking: 'disabled',
+      model: 'kimi-k3.1-pro',
+      reasoningEffort: 'low',
     });
 
     expect(body.messages[1].content).toEqual([
@@ -75,8 +77,8 @@ describe('buildRequestBody', () => {
 
     const body = buildRequestBody(withSegments, {
       provider: 'kimi',
-      model: 'kimi-k2.6',
-      thinking: 'disabled',
+      model: 'kimi-k3.1-pro',
+      reasoningEffort: 'low',
     });
 
     expect(body.messages[1].content).toEqual([
@@ -91,8 +93,8 @@ describe('buildRequestBody', () => {
 
     const body = buildRequestBody(matchRequest, {
       provider: 'kimi',
-      model: 'kimi-k2.6',
-      thinking: 'disabled',
+      model: 'kimi-k3.1-pro',
+      reasoningEffort: 'low',
     });
 
     expect(body.messages[1].content).toEqual([{ type: 'text', text: baseRequest.userText }]);
@@ -108,31 +110,32 @@ describe('buildRequestBody', () => {
 
     const body = buildRequestBody(proposeRequest, {
       provider: 'kimi',
-      model: 'kimi-k2.6',
-      thinking: 'disabled',
+      model: 'kimi-k3.1-pro',
+      reasoningEffort: 'low',
     });
 
     expect(body.messages[1].content).toEqual([{ type: 'text', text: baseRequest.userText }]);
   });
 
-  it('passes the thinking mode through unchanged for kimi', () => {
+  it('passes the reasoning effort through unchanged for kimi', () => {
     const body = buildRequestBody(baseRequest, {
       provider: 'kimi',
-      model: 'kimi-k2.6',
-      thinking: 'enabled',
+      model: 'kimi-k3.1-pro',
+      reasoningEffort: 'max',
     });
 
-    expect(body.thinking).toEqual({ type: 'enabled' });
+    expect(body.reasoning_effort).toBe('max');
   });
 
-  it('sends no thinking field at all for grok, even if one is passed in (T27)', () => {
+  it('leaves the grok body without reasoning_effort or headroom, even if an effort is passed in (T27, T47)', () => {
     const body = buildRequestBody(baseRequest, {
       provider: 'grok',
       model: 'grok-4.6',
-      thinking: 'enabled',
+      reasoningEffort: 'max',
     });
 
-    expect(body).not.toHaveProperty('thinking');
+    expect(body).not.toHaveProperty('reasoning_effort');
+    expect(body.max_tokens).toBe(6000);
   });
 });
 
@@ -141,15 +144,15 @@ describe('OpenAiCompatibleClient.completeJson', () => {
     provider: 'kimi' as const,
     apiKey: 'test-key',
     baseURL: 'https://api.moonshot.ai/v1',
-    model: 'kimi-k2.6',
-    thinking: 'disabled' as const,
+    model: 'kimi-k3.1-pro',
+    reasoningEffort: 'low' as const,
     timeoutMs: 1000,
     maxRetries: 0,
   };
 
   it('returns text, finishReason, model, usage and durationMs, and logs one ADR-0012 info line', async () => {
     const create = vi.fn().mockResolvedValue({
-      model: 'kimi-k2.6',
+      model: 'kimi-k3.1-pro',
       choices: [{ message: { content: '{"a":1}' }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 12, completion_tokens: 8 },
     });
@@ -164,7 +167,7 @@ describe('OpenAiCompatibleClient.completeJson', () => {
 
     expect(result.text).toBe('{"a":1}');
     expect(result.finishReason).toBe('stop');
-    expect(result.model).toBe('kimi-k2.6');
+    expect(result.model).toBe('kimi-k3.1-pro');
     expect(result.usage).toEqual({ promptTokens: 12, completionTokens: 8 });
     expect(typeof result.durationMs).toBe('number');
 
@@ -173,7 +176,7 @@ describe('OpenAiCompatibleClient.completeJson', () => {
     expect(logged).toMatchObject({
       purpose: baseRequest.purpose,
       receiptId: baseRequest.receiptId,
-      model: 'kimi-k2.6',
+      model: 'kimi-k3.1-pro',
       promptVersion: baseRequest.promptVersion,
       promptTokens: 12,
       completionTokens: 8,
@@ -243,7 +246,9 @@ describe('OpenAiCompatibleClient.completeJson', () => {
   });
 
   it('returns an empty text and finishReason "unknown" for a response with no choices', async () => {
-    const create = vi.fn().mockResolvedValue({ model: 'kimi-k2.6', choices: [], usage: undefined });
+    const create = vi
+      .fn()
+      .mockResolvedValue({ model: 'kimi-k3.1-pro', choices: [], usage: undefined });
     const client = new OpenAiCompatibleClient({
       ...options,
       client: stubClient(create),
@@ -256,7 +261,7 @@ describe('OpenAiCompatibleClient.completeJson', () => {
     expect(result.finishReason).toBe('unknown');
   });
 
-  it('sends no thinking field on the wire for a grok client', async () => {
+  it('sends no reasoning_effort field on the wire for a grok client', async () => {
     const create = vi.fn().mockResolvedValue({
       model: 'grok-4.6',
       choices: [{ message: { content: '{}' }, finish_reason: 'stop' }],
@@ -276,7 +281,7 @@ describe('OpenAiCompatibleClient.completeJson', () => {
     await client.completeJson(baseRequest);
 
     const [sentBody] = create.mock.calls[0] as [Record<string, unknown>];
-    expect(sentBody).not.toHaveProperty('thinking');
+    expect(sentBody).not.toHaveProperty('reasoning_effort');
     expect(sentBody.model).toBe('grok-4.6');
   });
 });
@@ -289,8 +294,8 @@ describe('OpenAiCompatibleClient constructor', () => {
       provider: 'kimi',
       apiKey: 'test-key',
       baseURL: 'https://api.moonshot.ai/v1',
-      model: 'kimi-k2.6',
-      thinking: 'disabled',
+      model: 'kimi-k3.1-pro',
+      reasoningEffort: 'low',
       timeoutMs: 1000,
       maxRetries: 5,
       logger: { info: vi.fn() },
@@ -313,7 +318,7 @@ describe('OpenAiCompatibleClient constructor', () => {
       provider: 'kimi',
       apiKey: 'test-key',
       baseURL: 'https://api.moonshot.ai/v1',
-      model: 'kimi-k2.6',
+      model: 'kimi-k3.1-pro',
       timeoutMs: 1000,
       maxRetries: 0,
       client: stubClient(vi.fn()),
@@ -327,7 +332,10 @@ describe('OpenAiCompatibleClient constructor', () => {
 describe('activeModels', () => {
   it('reports the kimi model for both when LLM_PROVIDER=kimi (the default) and LLM_PROVIDER_PROPOSE is unset', () => {
     const config = loadConfig({ ...baseEnv, MOONSHOT_API_KEY: 'sk-kimi' });
-    expect(activeModels(config)).toEqual({ model: 'kimi-k2.6', proposalModel: 'kimi-k2.6' });
+    expect(activeModels(config)).toEqual({
+      model: 'kimi-k3.1-pro',
+      proposalModel: 'kimi-k3.1-pro',
+    });
   });
 
   it('reports the grok model for both when LLM_PROVIDER=grok and LLM_PROVIDER_PROPOSE is unset', () => {
@@ -343,7 +351,7 @@ describe('activeModels', () => {
       LLM_PROVIDER_PROPOSE: 'kimi',
       MOONSHOT_API_KEY: 'sk-kimi',
     });
-    expect(activeModels(config)).toEqual({ model: 'grok-4.6', proposalModel: 'kimi-k2.6' });
+    expect(activeModels(config)).toEqual({ model: 'grok-4.6', proposalModel: 'kimi-k3.1-pro' });
   });
 });
 
@@ -352,12 +360,12 @@ describe('createLlmClient', () => {
     return (client as PurposeRoutingLlmClient).clientFor(purpose) as OpenAiCompatibleClient;
   }
 
-  it('builds a kimi client with the kimi settings, thinking included, for both purposes', () => {
+  it('builds a kimi client with the kimi settings, reasoning effort included, for both purposes', () => {
     const config = loadConfig({
       ...baseEnv,
       MOONSHOT_API_KEY: 'sk-kimi',
       KIMI_MODEL: 'kimi-k3',
-      KIMI_THINKING: 'enabled',
+      KIMI_REASONING_EFFORT: 'high',
     });
 
     const client = createLlmClient(config, { info: vi.fn() });

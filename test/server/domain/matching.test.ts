@@ -26,7 +26,7 @@ function fakeCompletion(text: string): JsonCompletionResult {
   return {
     text,
     finishReason: 'stop',
-    model: 'kimi-k2.6',
+    model: 'kimi-k3.1-pro',
     usage: { promptTokens: 10, completionTokens: 5 },
     durationMs: 5,
   };
@@ -36,7 +36,7 @@ function truncatedCompletion(): JsonCompletionResult {
   return {
     text: '',
     finishReason: 'length',
-    model: 'kimi-k2.6',
+    model: 'kimi-k3.1-pro',
     usage: { promptTokens: 10, completionTokens: 3200 },
     durationMs: 5,
   };
