@@ -24,10 +24,11 @@ To change a decision, write a new ADR that supersedes the old one and link both 
 | [0016](0016-llm-shopping-list-proposal.md) | An LLM proposal beside the rule engine, user-triggered and reviewed | Superseded in part by ADR-0017 |
 | [0017](0017-llm-provider-per-purpose.md) | One LLM provider per purpose | Accepted |
 | [0018](0018-shopping-trip-outcome.md) | A receipt belongs to a list; the outcome is computed, not stored | Accepted |
-| [0019](0019-product-groups-fold-variants.md) | A parent product folds its variants | Accepted |
+| [0019](0019-product-groups-fold-variants.md) | A parent product folds its variants | Superseded in part by ADR-0025 |
 | [0020](0020-subtractive-design-tokens.md) | Subtractive design with one set of tokens | Accepted |
 | [0021](0021-kimi-k3-reasoning-effort.md) | Kimi K3 with a reasoning effort, replacing the retired K2 series | Accepted |
 | [0022](0022-optional-external-price-service.md) | Price check through an optional external price service | Accepted |
+| [0025](0025-new-products-join-existing-groups.md) | A new product joins an existing group when that is clearly right | Accepted |
 | [0026](0026-receipt-import.md) | Receipts can be imported as data | Accepted |
 
 ## Template

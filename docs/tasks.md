@@ -1238,6 +1238,26 @@ Acceptance criteria:
 
 Tests: `test/client/`, with `ShoppingListSync.test.tsx` running the real hooks against a fake server.
 
+## T62 — New products join their group by themselves
+
+Goal: another flavour or size of something the household already groups lands in that group when the receipt is read, per ADR-0025.
+
+Files: `src/server/domain/autoGroup.ts`, `matching.ts`, `eval/grouping.ts`, their tests, `package.json`, `eval/README.md`, `docs/architecture.md`, `docs/adr/0025-new-products-join-existing-groups.md`, `docs/tasks.md`.
+
+Acceptance criteria:
+
+- A product that matching creates gets the `parent_id` of an existing group when one is clearly right, in the same transaction, without a model call.
+- It stays ungrouped when unsure, when the new name does not share the kind word of the group, when the category differs, when the parent is suppressed or is itself a variant, and when no group exists.
+- No existing product is moved and no group is created, so a product a person removed from a group stays removed.
+- The assignment is logged with ids only.
+- A finder that throws is logged and does not fail the receipt.
+- Leave-one-out on the real catalogue: at least 97 % of assignments right on a holdout half (ADR-0025).
+- The five checks pass in the container; no extraction eval (no prompt, model or schema change).
+
+Tests: a new flavour and a compound find their group; each reason to leave a product alone.
+
+---
+
 ## T46 — Sjekkene kjører i Docker
 
 Goal: `lint`, `typecheck`, `test`, `build` and `format:check` run in a container built from the repository, the same way for both sessions and for CI — Ruben's standing rule that everything is built and run through Docker, and the answer to E3 and E6, where a check that never ran was read as a check that ran.

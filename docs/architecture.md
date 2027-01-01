@@ -154,6 +154,7 @@ receipt-scanner/
       domain/
         extraction.ts        applyExtraction(): decimals -> øre, warnings, line kinds
         matching.ts          matchLines(): alias lookup, LLM matching, product and alias upserts
+        autoGroup.ts         buildGroupFinder(products): pure; the existing group a new product clearly belongs to (T62, ADR-0025)
         suggestions.ts       computeSuggestions(histories, today): pure function
         merge.ts             mergeProducts()
         priceCheck.ts        checkPrices(): matches unchecked list items to store products and sums per store (T55, ADR-0022)
@@ -212,6 +213,7 @@ receipt-scanner/
   eval/
     receipts/                real receipt photos and expected JSON (private repo)
     run.ts                   npm run eval:extraction
+    grouping.ts              npm run eval:grouping -- <database>: leave-one-out for the group finder, no model call (T62)
     results/                 one JSON per run, committed
   test/
     server/
@@ -377,7 +379,7 @@ Definitions:
   A parent is an ordinary product and may have receipt lines of its own.
   `foldHistories` (`src/server/domain/productGroups.ts`) sums children's purchases into the parent's `ProductHistory` before the suggestion engine, refresh, dismissals or the AI proposal context see it; a receipt, its lines, aliases and `ProductDetail.purchases` always keep the variant.
   A parent's summary stats (`timesBought`, `lastBought`, `medianIntervalDays` on `Product`, in the products list and `topProducts`) are the group's folded total, not the parent's own lines, so the group ranks by its combined habit instead of under its own variants and a habit is not counted twice; a child keeps its own summary stats (T40 review F2).
-  Grouping and ungrouping happen only through `POST`/`DELETE /api/products/:id/parent` and `POST /api/product-groups`, never automatically; merging a parent into another product moves its children there (section 7.6).
+  Groups are made and changed through `POST`/`DELETE /api/products/:id/parent` and `POST /api/product-groups`; the one automatic step is that matching may put a product it has just created in an existing group (7.5, ADR-0025); merging a parent into another product moves its children there (section 7.6).
 - `PRODUCT_CATEGORIES` is the fixed list: `Frukt og grønt`, `Meieri`, `Kjøtt og fisk`, `Brød og bakevarer`, `Tørrvarer`, `Frossen`, `Drikke`, `Snacks`, `Husholdning`, `Hygiene`, `Annet`.
 - Migrations run with `foreign_keys` off and `PRAGMA foreign_key_check` after, because drizzle's SQLite table recreates would otherwise cascade-delete child rows.
 
@@ -527,6 +529,9 @@ A long receipt split over two photos is not detected; the halves have different 
 
 Naming guidance in the prompt: Norwegian, singular, generic but specific enough to be useful on a shopping list ("Lettmelk 1 l", "Banan", "Grovbrød", "Kaffe filtermalt 250 g"), brand only when it distinguishes what to buy.
 A parent product (T40, ADR-0019) is an ordinary row among the known product names, so a line whose text is the bare group name ("SKYR MINI") matches the parent directly, with no change to this algorithm.
+
+A product created in step 4 may get the `parent_id` of an existing group from `buildGroupFinder` (`src/server/domain/autoGroup.ts`, ADR-0025), in the same transaction and without a model call.
+Existing products are never regrouped and no group is ever created, and a finder that throws is logged and leaves the product ungrouped.
 
 ### 7.6 User corrections
 

@@ -6,6 +6,7 @@ import type { AppDatabase } from '../db/client.ts';
 import { productAliases, products, receiptLines } from '../db/schema.ts';
 import { normalizeText } from '../../shared/normalize.ts';
 import { ExtractionError } from '../lib/errors.ts';
+import { buildGroupFinder } from './autoGroup.ts';
 import { buildMatchRequest, parseMatches, type MatchResult } from '../llm/matchProducts.ts';
 import type { LlmClient } from '../llm/LlmClient.ts';
 
@@ -13,6 +14,20 @@ import type { LlmClient } from '../llm/LlmClient.ts';
  * named by the model, which then creates a duplicate of it. */
 const MAX_KNOWN_PRODUCTS = 3000;
 const MATCH_BATCH_SIZE = 20;
+
+function loadGroupFinder(db: AppDatabase) {
+  const rows = db
+    .select({
+      id: products.id,
+      name: products.name,
+      category: products.category,
+      parentId: products.parentId,
+      suppressed: products.suppressed,
+    })
+    .from(products)
+    .all();
+  return buildGroupFinder(rows.map((row) => ({ ...row, suppressed: row.suppressed === 1 })));
+}
 
 function chunk<T>(items: readonly T[], size: number): T[][] {
   const batches: T[][] = [];
@@ -141,6 +156,9 @@ export async function matchLines(deps: MatchLinesDeps): Promise<MatchLinesResult
   const stillUnmatched = (lineId: number) =>
     and(eq(receiptLines.id, lineId), eq(receiptLines.kind, 'item'), isNull(receiptLines.productId));
 
+  const grouped: { productId: number; parentId: number }[] = [];
+  let findGroup: ReturnType<typeof buildGroupFinder> | undefined;
+
   sqlite.transaction(() => {
     const openKeys = new Set<string>();
     for (const [key, lineIds] of unmatchedLineIdsByKey) {
@@ -204,18 +222,30 @@ export async function matchLines(deps: MatchLinesDeps): Promise<MatchLinesResult
           const category = (PRODUCT_CATEGORIES as readonly string[]).includes(match.category)
             ? match.category
             : 'Annet';
+          const name = match.newProductName.trim();
+          let parentId: number | null = null;
+          try {
+            findGroup ??= loadGroupFinder(db);
+            parentId = findGroup({ name, category });
+          } catch (error) {
+            logger.error({ err: error, receiptId, stage: 'grouping' }, 'Product grouping failed');
+          }
           const created = db
             .insert(products)
             .values({
-              name: match.newProductName.trim(),
+              name,
               nameNormalized: newNameNormalized,
               category,
+              parentId,
               createdAt: now,
               updatedAt: now,
             })
             .returning()
             .get();
           productId = created.id;
+          if (parentId !== null) {
+            grouped.push({ productId, parentId });
+          }
         }
       }
 
@@ -232,6 +262,10 @@ export async function matchLines(deps: MatchLinesDeps): Promise<MatchLinesResult
       matchedKeys.add(key);
     }
   })();
+
+  for (const { productId, parentId } of grouped) {
+    logger.info({ receiptId, productId, parentId }, 'New product grouped');
+  }
 
   const unmatched = distinctUnmatchedKeys.filter((key) =>
     unmatchedLineIdsByKey
