@@ -141,6 +141,12 @@ describe('ScanPage', () => {
     vi.mocked(downscaleImage).mockReset();
   });
 
+  it('has a page heading like the other pages (T53)', () => {
+    renderScanPage();
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Skann' })).toBeInTheDocument();
+  });
+
   it('has a camera input with capture=environment and a library input without it, multiple', () => {
     renderScanPage();
 

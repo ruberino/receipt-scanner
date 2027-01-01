@@ -71,6 +71,7 @@ export default function ShoppingListItemRow({
   if (isEditing) {
     return (
       <li className="stack py-2">
+        {item.reason !== null && <p className="meta">{item.reason}</p>}
         <label htmlFor={`shopping-item-name-${item.id}`} className="label">
           Navn
         </label>
@@ -117,25 +118,22 @@ export default function ShoppingListItemRow({
 
   return (
     <li className="flex items-center">
-      <label className="flex min-h-12 flex-1 items-center gap-3 py-1">
+      <label className="flex min-h-11 min-w-0 flex-1 items-center gap-3">
         <input
           type="checkbox"
           checked={item.checked}
           onChange={onToggle}
           aria-label={`Merk ${item.name} som kjøpt`}
-          className="h-5 w-5 flex-shrink-0"
+          className="h-6 w-6 flex-shrink-0"
         />
-        <div className="min-w-0 flex-1">
-          <div
-            className={`flex items-baseline ${item.checked ? 'text-ink-muted line-through' : ''}`}
-          >
-            <p className="truncate">{item.name}</p>
-            {item.quantityText !== null && (
-              <span className="meta sep flex-shrink-0">{item.quantityText}</span>
-            )}
-          </div>
-          {item.reason !== null && !item.checked && <p className="meta">{item.reason}</p>}
-        </div>
+        <span
+          className={`flex min-w-0 flex-1 items-baseline ${item.checked ? 'text-ink-muted line-through' : ''}`}
+        >
+          <span className="truncate">{item.name}</span>
+          {item.quantityText !== null && (
+            <span className="meta sep max-w-1/2 flex-shrink-0 truncate">{item.quantityText}</span>
+          )}
+        </span>
       </label>
       <button
         type="button"

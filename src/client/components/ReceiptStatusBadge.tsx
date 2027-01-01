@@ -8,8 +8,8 @@ const LABELS: Record<ReceiptStatus, string> = {
   failed: 'Feilet',
 };
 
-// Plain small text, coloured only where the status asks for attention: `done` is the normal case
-// on the receipts list and should be quiet, `processing` is live, `failed` needs a look.
+// Plain small text, coloured only where the status asks for attention: `done` is the normal case,
+// which the receipts list leaves out altogether, `processing` is live, `failed` needs a look.
 const COLORS: Record<ReceiptStatus, string> = {
   uploaded: 'text-ink',
   pending: 'text-ink',

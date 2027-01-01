@@ -263,6 +263,8 @@ export default function ScanPage() {
         </div>
       )}
 
+      <h1 className="page-title">Skann</h1>
+
       <input
         ref={cameraInputRef}
         type="file"

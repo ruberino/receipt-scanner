@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -97,6 +97,8 @@ function receiptPageTree() {
 function renderReceiptPage() {
   return render(receiptPageTree());
 }
+
+const HEADER_EDIT = 'Rediger butikk, dato og total';
 
 describe('ReceiptPage — done state', () => {
   let updateMutate: ReturnType<typeof vi.fn>;
@@ -214,18 +216,51 @@ describe('ReceiptPage — done state', () => {
   it('keys the header on the receipt id, so a cached-receipt swap does not keep stale values', () => {
     mockReceipt(baseReceipt({ id: 1, storeName: 'KIWI Torshov' }));
     const { rerender } = renderReceiptPage();
+    fireEvent.click(screen.getByRole('button', { name: HEADER_EDIT }));
     expect(screen.getByLabelText('Butikk')).toHaveValue('KIWI Torshov');
 
     mockReceipt(baseReceipt({ id: 2, storeName: 'REMA 1000' }));
     rerender(receiptPageTree());
 
-    expect(screen.getByLabelText('Butikk')).toHaveValue('REMA 1000');
+    expect(screen.getByRole('heading', { name: 'REMA 1000' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Butikk')).not.toBeInTheDocument();
+  });
+
+  it('shows store, date and total as text, with the form only behind "Rediger" (T53)', () => {
+    mockReceipt(baseReceipt());
+    renderReceiptPage();
+
+    expect(screen.getByRole('heading', { name: 'KIWI Torshov' })).toBeInTheDocument();
+    expect(screen.getByText('1. sep. 2026')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Butikk')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lagre' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: HEADER_EDIT }));
+    expect(screen.getByLabelText('Dato')).toHaveValue('2026-09-01');
+  });
+
+  it('closes the form after a save, and "Avbryt" drops what was typed (T53)', async () => {
+    mockReceipt(baseReceipt());
+    updateMutate.mockImplementation((_body, options) => options?.onSuccess?.());
+    renderReceiptPage();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: HEADER_EDIT }));
+    await user.type(screen.getByLabelText('Butikk'), ' X');
+    await user.click(screen.getByRole('button', { name: 'Avbryt' }));
+    expect(updateMutate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: HEADER_EDIT }));
+    expect(screen.getByLabelText('Butikk')).toHaveValue('KIWI Torshov');
+
+    await user.click(screen.getByRole('button', { name: 'Lagre' }));
+    expect(screen.queryByLabelText('Butikk')).not.toBeInTheDocument();
   });
 
   it('parses the total with parseNok and sends integer øre', async () => {
     mockReceipt(baseReceipt());
     renderReceiptPage();
     const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: HEADER_EDIT }));
 
     await user.clear(screen.getByLabelText('Totalsum (kr)'));
     await user.type(screen.getByLabelText('Totalsum (kr)'), '43,80');
@@ -241,6 +276,7 @@ describe('ReceiptPage — done state', () => {
     mockReceipt(baseReceipt());
     renderReceiptPage();
     const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: HEADER_EDIT }));
 
     await user.clear(screen.getByLabelText('Totalsum (kr)'));
     await user.type(screen.getByLabelText('Totalsum (kr)'), 'abc');
@@ -263,6 +299,7 @@ describe('ReceiptPage — done state', () => {
     });
     renderReceiptPage();
     const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: HEADER_EDIT }));
 
     await user.clear(screen.getByLabelText('Butikk'));
     await user.type(screen.getByLabelText('Butikk'), 'REMA 1000');

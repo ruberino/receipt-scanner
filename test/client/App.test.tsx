@@ -91,7 +91,7 @@ describe('App', () => {
     renderApp('/receipts/42');
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Butikk')).toHaveValue('KIWI');
+      expect(screen.getByRole('heading', { name: 'KIWI' })).toBeInTheDocument();
     });
   });
 

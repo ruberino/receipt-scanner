@@ -186,12 +186,56 @@ describe('ProductsPage', () => {
       mockProducts([
         product({ id: 1, name: 'Skyr mini', variantCount: 2, timesBought: 8 }),
         product({ id: 2, name: 'Skyr mini banan', parentId: 1 }),
+        product({ id: 3, name: 'Skyr mini jordbær', parentId: 1 }),
       ]);
 
       renderProductsPage();
 
       expect(screen.getByText('2 varianter')).toBeInTheDocument();
       expect(screen.queryByText('1 variant')).not.toBeInTheDocument();
+    });
+
+    it('keeps variants folded until the toggle is used, and folds them again (T53)', () => {
+      mockProducts([
+        product({ id: 1, name: 'Skyr mini', variantCount: 1 }),
+        product({ id: 2, name: 'Skyr mini jordbær', parentId: 1 }),
+      ]);
+      renderProductsPage();
+      const toggle = screen.getByRole('button', { name: '1 variant av Skyr mini' });
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByText('Skyr mini jordbær')).not.toBeInTheDocument();
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByText('Skyr mini jordbær')).toBeInTheDocument();
+      fireEvent.click(toggle);
+      expect(screen.queryByText('Skyr mini jordbær')).not.toBeInTheDocument();
+    });
+
+    it('counts on the toggle only the variants it opens (T53)', () => {
+      mockProducts([
+        product({ id: 1, name: 'Skyr mini', variantCount: 3 }),
+        product({ id: 2, name: 'Skyr mini jordbær', parentId: 1 }),
+      ]);
+      renderProductsPage();
+
+      expect(screen.getByRole('button', { name: '1 variant av Skyr mini' })).toBeInTheDocument();
+    });
+
+    it('shows the variants a search returns without a toggle (T53)', () => {
+      mockProducts([
+        product({ id: 1, name: 'Skyr mini', variantCount: 2 }),
+        product({ id: 2, name: 'Skyr mini jordbær', parentId: 1 }),
+      ]);
+      renderProductsPage();
+
+      fireEvent.change(screen.getByLabelText('Søk etter vare'), { target: { value: 'skyr' } });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+
+      expect(screen.getByText('Skyr mini jordbær')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /variant/ })).not.toBeInTheDocument();
     });
 
     it('indents a child directly under its parent when both are in the result', () => {
@@ -201,6 +245,7 @@ describe('ProductsPage', () => {
       ]);
 
       renderProductsPage();
+      fireEvent.click(screen.getByRole('button', { name: '1 variant av Skyr mini' }));
 
       const childLink = screen.getByRole('link', { name: /Skyr mini jordbær/ });
       expect(childLink.closest('li')).toHaveClass('pl-8');
@@ -215,6 +260,7 @@ describe('ProductsPage', () => {
       ]);
 
       renderProductsPage();
+      fireEvent.click(screen.getByRole('button', { name: '2 varianter av Skyr mini' }));
 
       expect(screen.getByRole('link', { name: /Skyr mini banan/ }).closest('li')).toHaveClass(
         'pl-8',

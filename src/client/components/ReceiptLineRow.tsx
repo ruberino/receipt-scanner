@@ -158,7 +158,7 @@ export default function ReceiptLineRow({ line, receiptId }: ReceiptLineRowProps)
 
   return (
     <div className="flex items-start gap-3 py-3">
-      <div className={`stack flex-1 ${isItem ? '' : 'opacity-50'}`}>
+      <div className={`stack min-w-0 flex-1 ${isItem ? '' : 'opacity-50'}`}>
         <p className="meta flex">
           <span className="truncate">{line.rawText}</span>
           <span className="sep flex-shrink-0">{formatQuantity(line.quantity, line.unit)}</span>

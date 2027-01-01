@@ -4,7 +4,7 @@ import type { ReceiptDetail } from '../../shared/schemas.ts';
 import { parseNok } from '../../shared/money.ts';
 import { isoWeekKey, todayInOslo } from '../../shared/dates.ts';
 import { apiErrorMessage } from '../lib/errorMessage.ts';
-import { formatShortDate } from '../lib/format.ts';
+import { formatDate, formatOre, formatShortDate } from '../lib/format.ts';
 import {
   useDeleteReceipt,
   useInvalidateShoppingListsOnDone,
@@ -227,7 +227,7 @@ function ReceiptImageToggle({ imageUrl }: { imageUrl: string }) {
   );
 }
 
-function ReceiptHeader({ receipt }: { receipt: ReceiptDetail }) {
+function ReceiptHeaderForm({ receipt, onClose }: { receipt: ReceiptDetail; onClose: () => void }) {
   const [storeName, setStoreName] = useState(receipt.storeName ?? '');
   const [purchasedAt, setPurchasedAt] = useState(receipt.purchasedAt ?? '');
   const [totalText, setTotalText] = useState(formatKronerText(receipt.totalOre));
@@ -255,7 +255,10 @@ function ReceiptHeader({ receipt }: { receipt: ReceiptDetail }) {
         totalOre,
       },
       {
-        onSuccess: () => showToast('Lagret'),
+        onSuccess: () => {
+          showToast('Lagret');
+          onClose();
+        },
         onError: (mutationError) => setError(apiErrorMessage(mutationError)),
       },
     );
@@ -302,18 +305,65 @@ function ReceiptHeader({ receipt }: { receipt: ReceiptDetail }) {
         </p>
       )}
 
-      <button
-        type="button"
-        onClick={handleSave}
-        disabled={updateReceipt.isPending}
-        className="btn btn-primary"
-      >
-        Lagre
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={updateReceipt.isPending}
+          className="btn btn-primary flex-1"
+        >
+          Lagre
+        </button>
+        {/* A form closed mid-save would never report how the save went. */}
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={updateReceipt.isPending}
+          className="btn btn-secondary"
+        >
+          Avbryt
+        </button>
+      </div>
       {error !== null && (
         <p role="alert" className="text-danger">
           {error}
         </p>
+      )}
+    </div>
+  );
+}
+
+/** A done receipt is read far more often than corrected, so the header is text until `Rediger`
+ * is tapped, and the lines start on the first screen (T53). */
+function ReceiptHeader({ receipt }: { receipt: ReceiptDetail }) {
+  const [isEditing, setIsEditing] = useState(false);
+
+  return (
+    <div className="stack">
+      {isEditing ? (
+        <ReceiptHeaderForm receipt={receipt} onClose={() => setIsEditing(false)} />
+      ) : (
+        <div>
+          <h1 className="page-title break-words">{receipt.storeName ?? 'Ukjent butikk'}</h1>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-ink-muted">
+              <span>
+                {receipt.purchasedAt !== null ? formatDate(receipt.purchasedAt) : 'Ukjent dato'}
+              </span>
+              <span className="sep whitespace-nowrap">
+                {receipt.totalOre !== null ? formatOre(receipt.totalOre) : '–'}
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              aria-label="Rediger butikk, dato og total"
+              className="btn btn-quiet px-0"
+            >
+              Rediger
+            </button>
+          </div>
+        </div>
       )}
 
       {receipt.warnings.length > 0 && (
@@ -502,7 +552,7 @@ export default function ReceiptPage() {
       <div className="hidden md:sticky md:top-0 md:block md:max-h-[calc(100vh-4rem)] md:w-1/2 md:overflow-auto">
         <ReceiptImageLink imageUrl={data.imageUrl} />
       </div>
-      <div className="flex flex-col gap-8 md:w-1/2">
+      <div className="flex min-w-0 flex-col gap-8 md:w-1/2">
         <ReceiptHeader key={data.id} receipt={data} />
         <ShoppingListSelector receipt={data} />
         <ReceiptImageToggle imageUrl={data.imageUrl} />

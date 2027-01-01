@@ -379,6 +379,12 @@ function OpenListView({ list }: { list: ShoppingList }) {
         </p>
       </div>
 
+      {/* Sticky, so adding is at hand wherever the list is scrolled to; the popover opens
+          downwards and the z-index keeps it above the rows and the bottom bar (T53). */}
+      <div className="sticky top-0 z-10 -mx-5 -my-2 bg-paper px-5 py-2">
+        <AddItemField listId={list.id} />
+      </div>
+
       {uncheckedItems.length === 0 && checkedItems.length === 0 ? (
         <p className="text-ink-muted">Handlelisten er tom.</p>
       ) : (
@@ -414,8 +420,6 @@ function OpenListView({ list }: { list: ShoppingList }) {
           </ul>
         </div>
       )}
-
-      <AddItemField listId={list.id} />
 
       <div className="stack">
         <ProposalPanel listId={list.id} />
