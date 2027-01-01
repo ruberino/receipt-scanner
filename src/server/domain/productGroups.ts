@@ -1,5 +1,5 @@
 import { normalizeText } from '../../shared/normalize.ts';
-import type { ProductHistory, ProductPurchase } from './productStats.ts';
+import { purchaseKey, type ProductHistory, type ProductPurchase } from './productStats.ts';
 
 export type ProductGroupParent = {
   id: number;
@@ -11,18 +11,15 @@ export type ProductGroupParent = {
 function foldOne(parent: ProductHistory, children: ProductHistory[]): ProductHistory {
   const byDate = new Map<string, ProductPurchase>();
   for (const purchase of parent.purchases) {
-    byDate.set(purchase.date, { ...purchase });
+    byDate.set(purchaseKey(purchase), { ...purchase });
   }
   for (const child of children) {
     for (const purchase of child.purchases) {
-      const existing = byDate.get(purchase.date);
+      const existing = byDate.get(purchaseKey(purchase));
       if (existing) {
-        // Same-day purchases across the group are summed; only the date is shared information, so
-        // the unit is simply whichever purchase is folded in last for that date.
         existing.quantity += purchase.quantity;
-        existing.unit = purchase.unit;
       } else {
-        byDate.set(purchase.date, { ...purchase });
+        byDate.set(purchaseKey(purchase), { ...purchase });
       }
     }
   }

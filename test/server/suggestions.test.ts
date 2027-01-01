@@ -37,7 +37,11 @@ function insertReceipt(purchasedAt: string): number {
     .get().id;
 }
 
-function insertLine(receiptId: number, productId: number): void {
+function insertLine(
+  receiptId: number,
+  productId: number,
+  options: { quantity?: number; unit?: 'stk' | 'kg' } = {},
+): void {
   app!.db
     .insert(receiptLines)
     .values({
@@ -47,6 +51,7 @@ function insertLine(receiptId: number, productId: number): void {
       rawText: 'line',
       totalOre: 100,
       productId,
+      ...options,
       createdAt: NOW,
     })
     .run();
@@ -86,8 +91,27 @@ describe('GET /api/suggestions', () => {
         productId,
         name: 'Lettmelk 1 l',
         reason: 'Kjøpes ca. hver 7. dag, sist for 7 dager siden',
-        score: 1,
+        score: 4,
       }),
     ]);
+  });
+
+  it('does not sum kg and stk lines from the same receipt date', async () => {
+    app = createTestApp({ now: () => new Date(NOW) });
+    const cookie = await loginCookie(app);
+    const productId = insertProduct('Epler');
+    for (const date of ['2026-08-21', '2026-08-28']) {
+      const receiptId = insertReceipt(date);
+      insertLine(receiptId, productId, { quantity: 6, unit: 'stk' });
+      insertLine(receiptId, productId, { quantity: 0.5, unit: 'kg' });
+    }
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/suggestions',
+      headers: { cookie },
+    });
+
+    expect(response.json()[0].quantityText).toMatch(/^(6 stk|0,5 kg)$/);
   });
 });

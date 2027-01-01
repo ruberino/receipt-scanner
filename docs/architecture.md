@@ -552,34 +552,43 @@ Expected output, one JSON object:
 
 Pure function `computeSuggestions(histories, today)`.
 
-Input per product: `{ productId, name, category, suppressed, purchases: { date, quantity, unit }[] }` where purchases are aggregated per receipt date (quantities summed) from `receipt_lines` with `kind = 'item'` joined to receipts with `status = 'done'`.
+Input per product: `{ productId, name, category, suppressed, purchases: { date, quantity, unit }[] }` where purchases are aggregated per receipt date and unit (quantities summed, a missing unit counting as `stk`, so kg and stk are never added together) from `receipt_lines` with `kind = 'item'` joined to receipts with `status = 'done'`.
 `loadProductHistories` (`src/server/domain/productStats.ts`) folds a variant's purchases into its parent's history before this function ever sees it (T40, ADR-0019), so a grouped product is one row here like any other, named after the parent and carrying the group's combined purchases; this function is unchanged and unaware of grouping.
+
+The list is the household's basic shopping list, so it holds staples, ranked by how much of a staple each one is (T50).
+
+Before the products are evaluated, once for the whole input:
+
+- `historyWeeks` = the number of ISO weeks from the week of the earliest purchase in `histories` to the week of `today`, both included.
+- `requiredWeeks = min(4, max(2, ceil(historyWeeks / 6)))`: 2 up to 12 weeks of history, 3 up to 18, 4 after that.
 
 Algorithm, evaluated per product:
 
 1. Skip if `suppressed`.
-2. `weeks` = distinct `isoWeekKey(date)` over the purchase dates, ascending; `n = weeks.length`; skip if `n < 2`.
-   Two purchases in the same week count as one purchase week, so a product bought on two consecutive days once is not a pattern.
+2. `weeks` = distinct `isoWeekKey(date)` over the purchase dates, ascending.
+   `stapleWeeks` = the number of distinct `isoWeekKey(date)` among dates within the last 182 days (26 weeks); skip if `stapleWeeks < requiredWeeks`.
 3. `daysSinceLast = diffDays(lastPurchaseDate, today)`; skip if `daysSinceLast <= 1` (bought today or yesterday).
 4. `medianGap = 7 × median(gaps in whole weeks between consecutive purchase weeks)`, so the smallest possible gap is 7 days.
-5. Skip if `daysSinceLast > max(60, 3 × medianGap)` (stale product).
+5. Skip if `daysSinceLast > max(21, 2.5 × medianGap)` (lapsed product).
 6. `dueIn = medianGap − daysSinceLast`; `dueRule = dueIn < 7` — due strictly before the next weekly trip (T36: the list is a week's shopping, ADR-0008 amendment).
 7. `weeksBought` = number of distinct `isoWeekKey(date)` among dates within the last 84 days; `freqRule = weeksBought / 12 >= 0.5`.
 8. Skip unless `dueRule || freqRule`.
-9. `score = daysSinceLast / medianGap`.
+9. `score = stapleWeeks`.
 10. `reason` = when `dueRule`: `Kjøpes ca. hver {medianGap}. dag, sist for {daysSinceLast} dager siden`; otherwise `Kjøpt {weeksBought} av de siste 12 ukene`.
-11. `quantityText`: group purchases by `isoWeekKey(date)`, sum the quantities within each purchase week, take the median over those weekly sums (T36) — two purchases in the same week count as one week's worth; unit `kg` → one decimal plus ` kg`; otherwise `max(1, round(median))` plus ` stk`.
+11. `quantityText`: take only the purchases in the most recently used unit, group them by `isoWeekKey(date)`, sum the quantities within each purchase week, take the median over those weekly sums (T36) — two purchases in the same week count as one week's worth; unit `kg` → one decimal plus ` kg`; otherwise `max(1, round(median))` plus ` stk`.
 
-Output sorted by `score` descending, then `name`.
-Each suggestion is `{ productId, name, category, reason, quantityText, score }`.
+Output sorted by `score` descending, then `name` (`nb`), and cut at 40.
+Each suggestion is `{ productId, name, category, reason, quantityText, score }`; `score` is the number of purchase weeks in the last 26 weeks, which `GET /api/suggestions` exposes and no client computes with.
 
-Worked example with `today = 2026-09-04`: milk bought 08-07, 08-14, 08-21, 08-28 → `medianGap 7`, `daysSinceLast 7`, `dueIn 0` → suggested with score 1.0.
-Coffee bought 07-24, 08-14 → `medianGap 21`, `daysSinceLast 21`, `dueIn 0` → suggested.
-Flour bought 06-01, 06-15 → `daysSinceLast 81 > max(60, 42)` → skipped as stale.
-Chips bought 08-31 and 09-01 → one purchase week → `n = 1` → skipped.
-Bananas bought 08-26 and 09-02 → `medianGap 7`, `daysSinceLast 2`, `dueIn 5 < 7` → suggested (T36; before this task it was skipped as bought this trip).
-Eggs bought 08-27 and 09-03 → `daysSinceLast 1` → skipped, bought yesterday.
-Milk bought 08-17 (2), 08-20 (2), 08-24 (2) and 08-27 (2) → purchase weeks 34 and 35 with weekly sums 4 and 4, `medianGap 7`, `daysSinceLast 8`, `dueIn −1 < 7` → suggested with `quantityText 4 stk`.
+Worked example with `today = 2026-09-04` and the earliest purchase on 06-01 → `historyWeeks 14`, `requiredWeeks 3`.
+Milk bought 08-07, 08-14, 08-21, 08-28 → `stapleWeeks 4`, `medianGap 7`, `daysSinceLast 7`, `dueIn 0` → suggested with score 4.
+Bananas bought 08-19, 08-26, 09-02 → `medianGap 7`, `daysSinceLast 2`, `dueIn 5 < 7` → suggested with score 3.
+Coffee bought 07-03, 07-24, 08-14 → `medianGap 21`, `daysSinceLast 21`, `dueIn 0` → suggested with score 3.
+The order is milk, bananas, coffee.
+Flour bought 06-01, 06-15, 06-29 → `daysSinceLast 67 > max(21, 35)` → skipped as lapsed.
+Chips bought 08-21, 08-28 → `stapleWeeks 2 < 3` → skipped.
+Eggs bought 08-20, 08-27, 09-03 → `daysSinceLast 1` → skipped, bought yesterday.
+A household whose whole history is milk bought 08-17 (2), 08-20 (2), 08-24 (2) and 08-27 (2) → `requiredWeeks 2`, purchase weeks 34 and 35 with weekly sums 4 and 4, `daysSinceLast 8` → suggested with `quantityText 4 stk`.
 
 This engine fills every new list and stays the deterministic baseline; it cannot know season, calendar events or variation, which is what `Foreslå med AI` (section 7.7, ADR-0016) adds on top, explicitly and only when the user asks for it.
 

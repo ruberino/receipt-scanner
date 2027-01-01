@@ -101,6 +101,12 @@ export function loadProductStats(db: AppDatabase, productId: number): ProductSta
 
 export type ProductPurchase = { date: string; quantity: number; unit: 'stk' | 'kg' | 'l' | null };
 
+/** What purchases are summed by: a receipt date and a unit, so kg and stk are never added
+ * together. A missing unit prints as `stk` and counts as it. */
+export function purchaseKey(purchase: Pick<ProductPurchase, 'date' | 'unit'>): string {
+  return `${purchase.date}|${purchase.unit ?? 'stk'}`;
+}
+
 export type ProductHistory = {
   productId: number;
   name: string;
@@ -152,7 +158,7 @@ function loadParentInfo(db: AppDatabase): {
 }
 
 /**
- * Purchase history per product, purchases aggregated per receipt date (quantities summed), from
+ * Purchase history per product, purchases aggregated per receipt date and unit (quantities summed), from
  * `done` receipts' `item` lines only, folded so a variant's purchases count under its parent (T40,
  * ADR-0019). Used by the suggestion engine (T12), `refresh` and the AI proposal context; only
  * includes products with at least one such purchase, which is exactly what `computeSuggestions`'s
@@ -208,11 +214,12 @@ export function loadProductHistoriesUnfolded(db: AppDatabase): ProductHistory[] 
       byProduct.set(row.productId, entry);
     }
     const date = row.date as string;
-    const existing = entry.byDate.get(date);
+    const key = purchaseKey({ date, unit: row.unit as ProductPurchase['unit'] });
+    const existing = entry.byDate.get(key);
     if (existing) {
       existing.quantity += row.quantity;
     } else {
-      entry.byDate.set(date, {
+      entry.byDate.set(key, {
         date,
         quantity: row.quantity,
         unit: row.unit as ProductPurchase['unit'],
