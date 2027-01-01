@@ -20,12 +20,14 @@ import {
 } from '../lib/format.ts';
 import {
   useReceiptsList,
+  usePriceChanges,
   useScanReceipt,
   useShoppingListHistory,
   useStatsSummary,
 } from '../api/queries.ts';
 import ReceiptStatusBadge from '../components/ReceiptStatusBadge.tsx';
 import { useToast } from '../components/Toast.tsx';
+import DearerSection from '../components/DearerSection.tsx';
 
 function warningCountLabel(count: number): string | null {
   if (count === 0) {
@@ -231,6 +233,7 @@ function AiProposalsSection({ aiProposals }: { aiProposals: AiProposalsStats }) 
 function StatsAndHistory() {
   const [isOpen, setIsOpen] = useState(false);
   const stats = useStatsSummary(isOpen);
+  const priceChanges = usePriceChanges(isOpen);
   const history = useShoppingListHistory(isOpen);
 
   return (
@@ -238,6 +241,12 @@ function StatsAndHistory() {
       <summary className="disclosure">Statistikk og historikk</summary>
       {isOpen && (
         <div className="flex flex-col gap-8 pt-4 pb-2">
+          <DearerSection
+            changes={priceChanges.data}
+            isPending={priceChanges.isPending}
+            isError={priceChanges.isError}
+          />
+
           {stats.isPending && <p className="text-ink-muted">Laster …</p>}
           {stats.isError && <p>Noe gikk galt</p>}
           {stats.isSuccess && (

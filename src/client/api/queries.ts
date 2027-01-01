@@ -25,6 +25,7 @@ import type {
   ShoppingListItem,
   ShoppingListProposal,
   ShoppingListSummary,
+  PriceChange,
   StatsSummary,
   Suggestion,
 } from '../../shared/schemas.ts';
@@ -514,6 +515,15 @@ export function useStatsSummary(enabled: boolean) {
   return useQuery({
     queryKey: ['stats', 'summary'],
     queryFn: () => fetchJson<StatsSummary>('/api/stats/summary?months=12'),
+    enabled,
+  });
+}
+
+/** Same gating as {@link useStatsSummary}. */
+export function usePriceChanges(enabled: boolean) {
+  return useQuery({
+    queryKey: ['stats', 'price-changes'],
+    queryFn: () => fetchJson<PriceChange[]>('/api/stats/price-changes'),
     enabled,
   });
 }

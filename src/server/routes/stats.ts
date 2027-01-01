@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { todayInOslo } from '../../shared/dates.ts';
 import type { AppDatabase } from '../db/client.ts';
 import { products, receipts, shoppingListProposals, shoppingLists } from '../db/schema.ts';
+import { loadPriceChanges } from '../domain/priceChanges.ts';
 import { loadProductStatsMap, type ProductStats } from '../domain/productStats.ts';
 import { toProduct } from './products.ts';
 import { computeTripForList } from './shoppingLists.ts';
@@ -103,6 +104,10 @@ export default async function statsRoutes(
   app: FastifyInstance,
   options: StatsRouteOptions,
 ): Promise<void> {
+  app.get('/api/stats/price-changes', async () =>
+    loadPriceChanges(app.db, todayInOslo(options.now())),
+  );
+
   app.get('/api/stats/summary', async (request) => {
     const query = summaryQuerySchema.parse(request.query);
 
