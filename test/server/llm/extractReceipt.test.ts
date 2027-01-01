@@ -226,7 +226,7 @@ describe('runExtraction', () => {
       {
         text: '{"storeName":null,"purchasedAt":null,"total":null,"lines":[{"text":"X","kind":"item","quantity":1,"unit":null,"unitPrice":null,"totalPrice":10}]}',
         finishReason: 'stop',
-        model: 'kimi-k2.6',
+        model: 'kimi-k3.1-pro',
         usage: { promptTokens: 10, completionTokens: 5 },
         durationMs: 20,
       },
@@ -235,7 +235,7 @@ describe('runExtraction', () => {
     const run = await runExtraction(llm, await smallImageBuffer(), 3);
 
     expect(run.result.lines).toHaveLength(1);
-    expect(run.model).toBe('kimi-k2.6');
+    expect(run.model).toBe('kimi-k3.1-pro');
     expect(run.promptVersion).toBe(EXTRACT_PROMPT_VERSION);
     expect(run.usage).toEqual({ promptTokens: 10, completionTokens: 5 });
     expect(run.raw).toContain('"text":"X"');
@@ -247,7 +247,7 @@ describe('runExtraction', () => {
       {
         text: '{"lines":[]}',
         finishReason: 'length',
-        model: 'kimi-k2.6',
+        model: 'kimi-k3.1-pro',
         usage: { promptTokens: 1, completionTokens: 1 },
         durationMs: 1,
       },

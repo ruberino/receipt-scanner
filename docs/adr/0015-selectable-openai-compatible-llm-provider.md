@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Superseded in part by ADR-0017 (the provider is chosen per `LlmPurpose`, not once for the whole app)
+- Superseded in part by [ADR-0021](0021-kimi-k3-reasoning-effort.md) (Kimi's `reasoning_effort` replaces `thinking`)
 - Date: 2026-09-07
 
 ## Context

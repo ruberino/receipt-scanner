@@ -7,7 +7,7 @@ import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
-import type { Config } from './config.ts';
+import { configWarnings, type Config } from './config.ts';
 import type { AppDatabase } from './db/client.ts';
 import { openDatabase } from './db/client.ts';
 import { runMigrations } from './db/migrate.ts';
@@ -82,6 +82,10 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     // Fastify's default id (req-1, req-2, …) resets every restart; a UUID stays unique across them.
     genReqId: () => randomUUID(),
   });
+
+  for (const warning of configWarnings(config)) {
+    app.log.warn(warning);
+  }
 
   app.addHook('onSend', async (request, reply, payload) => {
     reply.header('x-request-id', request.id);

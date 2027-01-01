@@ -44,7 +44,7 @@ function fakeSuccess(overrides: Record<string, unknown> = {}) {
       ...overrides,
     }),
     finishReason: 'stop',
-    model: 'kimi-k2.6',
+    model: 'kimi-k3.1-pro',
     usage: { promptTokens: 10, completionTokens: 5 },
     durationMs: 5,
   };
@@ -64,7 +64,7 @@ function fakeMatch(overrides: Record<string, unknown> = {}) {
       ...overrides,
     }),
     finishReason: 'stop',
-    model: 'kimi-k2.6',
+    model: 'kimi-k3.1-pro',
     usage: { promptTokens: 10, completionTokens: 5 },
     durationMs: 5,
   };

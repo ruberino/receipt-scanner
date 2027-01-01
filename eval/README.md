@@ -1,7 +1,7 @@
 # Extraction eval harness
 
 Measures extraction quality against real receipts before any prompt, model, provider or
-thinking-mode change (ADR-0014).
+reasoning-effort change (ADR-0014).
 Never runs from `npm test` or CI, and never runs automatically — it calls the real LLM API and
 costs money.
 
@@ -19,28 +19,30 @@ The harness measures extraction only and always uses `LLM_PROVIDER`; `LLM_PROVID
 names two different ones.
 It reads every photo under `eval/receipts/` that has a matching `<photo>.expected.json`, runs the
 real extraction on each, prints a table and an aggregate, and writes
-`eval/results/<date>-v<promptVersion>-<model>.json` — for Kimi, with a `-thinking` or `-nothinking`
-suffix, since `KIMI_THINKING` changes results as much as the model does and the two must not
-overwrite each other's file.
+`eval/results/<date>-v<promptVersion>-<model>.json` — for Kimi, with the reasoning effort as a
+suffix, since `KIMI_REASONING_EFFORT` changes results as much as the model does and two efforts
+must not overwrite each other's file.
 
 A photo with no matching `.expected.json` is skipped, not an error, so a folder half-annotated
 with ground truth still runs on the photos that are ready.
 
-## Comparing providers and thinking modes
+## Comparing providers and reasoning efforts
 
 Price is not a deciding factor here — a long receipt costs a few US cents on any candidate — so the
 provider and model are chosen on reading quality alone, by this harness.
 The comparison is a small matrix, one `eval:extraction` run per row, each writing its own results
 file:
 
-| `LLM_PROVIDER`   | `KIMI_THINKING`                        | Results filename suffix      |
-| ---------------- | -------------------------------------- | ---------------------------- |
-| `kimi` (default) | `disabled` (default, today's baseline) | `-kimi-k2.6-nothinking.json` |
-| `kimi`           | `enabled`                              | `-kimi-k2.6-thinking.json`   |
-| `grok`           | — (no thinking mode)                   | `-grok-4.6.json`             |
+| `LLM_PROVIDER`   | `KIMI_REASONING_EFFORT` | Results filename suffix    |
+| ---------------- | ----------------------- | -------------------------- |
+| `kimi` (default) | `low` (default)         | `-kimi-k3.1-pro-low.json`  |
+| `kimi`           | `high`                  | `-kimi-k3.1-pro-high.json` |
+| `grok`           | — (not set by the app)  | `-grok-4.6.json`           |
 
-Every results file also records `provider` and `thinking` (`null` for a provider with no thinking
-mode) as fields, not just in the filename, so a row is identifiable even if renamed.
+Every results file also records `provider` and `reasoningEffort` (`null` for grok) as fields, not
+just in the filename, so a row is identifiable even if renamed.
+Results files from before ADR-0021 carry a `thinking` field and a `-thinking`/`-nothinking` suffix
+instead.
 Comparing two rows is a diff of their `aggregate` blocks.
 
 ## The expected-JSON shape
@@ -108,7 +110,7 @@ of `itemRecall` and `priceAccuracy`, and the mean of `|lineCountDiff|`.
 
 ## The rule
 
-Any change to the extraction prompt, the default provider or model, the thinking mode or the
+Any change to the extraction prompt, the default provider or model, the reasoning effort or the
 extraction output schema ships with an eval run in the same PR, and the aggregate `totalWithin1krRate` and
 `meanItemRecall` must not regress against the last committed results file.
 Target: at least 90% on both.
@@ -128,6 +130,6 @@ already treats them as private (`docs/architecture.md` section 5).
 
 A committed results file (`eval/results/*.json`) holds only numbers, booleans and short
 identifying strings, keyed by filename — metrics, token counts, duration, the prompt version,
-model, provider and thinking mode — never the extracted store name, item texts or amounts as text.
+model, provider and reasoning effort — never the extracted store name, item texts or amounts as text.
 A results file is safe to commit and share as the regression record without it revealing what the
 household bought.
