@@ -136,3 +136,14 @@ identifying strings, keyed by filename — metrics, token counts, duration, the 
 model, provider and reasoning effort — never the extracted store name, item texts or amounts as text.
 A results file is safe to commit and share as the regression record without it revealing what the
 household bought.
+
+## Grouping of new products
+
+`eval/grouping.ts` measures the group finder (ADR-0025) by leave-one-out on the products in a database.
+It calls no model, opens the database read only and prints counts only.
+
+```
+npm run eval:grouping -- <path to a database>
+```
+
+Run it in the container with the database mounted; the file stays outside the repository.

@@ -22,7 +22,8 @@
     "format:check": "prettier --check .",
     "db:generate": "drizzle-kit generate",
     "eval:extraction": "tsx eval/run.ts",
-    "eval:bootstrap": "tsx eval/run.ts --bootstrap"
+    "eval:bootstrap": "tsx eval/run.ts --bootstrap",
+    "eval:grouping": "tsx eval/grouping.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.6",

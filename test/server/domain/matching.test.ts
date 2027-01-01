@@ -7,12 +7,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, type OpenedDatabase } from '../../../src/server/db/client.ts';
 import { runMigrations } from '../../../src/server/db/migrate.ts';
 import { productAliases, products, receiptLines, receipts } from '../../../src/server/db/schema.ts';
+import * as autoGroup from '../../../src/server/domain/autoGroup.ts';
 import { matchLines } from '../../../src/server/domain/matching.ts';
 import { FakeLlmClient } from '../../../src/server/llm/FakeLlmClient.ts';
 import type {
   JsonCompletionRequest,
   JsonCompletionResult,
 } from '../../../src/server/llm/LlmClient.ts';
+
+vi.mock('../../../src/server/domain/autoGroup.ts', { spy: true });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturesDir = path.resolve(here, '..', '..', 'fixtures', 'llm');
@@ -59,7 +62,7 @@ function matchesEchoingBatch(request: JsonCompletionRequest): JsonCompletionResu
 }
 
 function stubLogger(): FastifyBaseLogger {
-  return { error: vi.fn() } as unknown as FastifyBaseLogger;
+  return { error: vi.fn(), info: vi.fn() } as unknown as FastifyBaseLogger;
 }
 
 let opened: OpenedDatabase;
@@ -551,5 +554,104 @@ describe('matchLines — changes made while the model call is in flight (T51)', 
     });
 
     expect(llm.requests[0]?.userText.match(/Kjent vare \d+/g)).toHaveLength(3000);
+  });
+});
+
+describe('matchLines — grouping a new product (T62, ADR-0025)', () => {
+  function insertYoghurtGroup(): number {
+    const parentId = insertProduct('Klemmeyoghurt');
+    for (const flavour of ['jordbær', 'banan', 'skogsbær']) {
+      insertProduct(`Klemmeyoghurt ${flavour}`, { parentId });
+    }
+    for (const kind of ['Brød', 'Ost', 'Kaffe', 'Ris', 'Såpe', 'Chips', 'Saft', 'Te', 'Pizza']) {
+      const otherId = insertProduct(kind);
+      insertProduct(`${kind} original`, { parentId: otherId });
+      insertProduct(`${kind} pære`, { parentId: otherId });
+    }
+    return parentId;
+  }
+
+  async function matchNewName(text: string, newProductName: string, logger = stubLogger()) {
+    const receiptId = insertReceipt();
+    const lineId = insertLine(receiptId, 1, text);
+    const llm = new FakeLlmClient([
+      fakeCompletion(
+        JSON.stringify({
+          matches: [{ text, existingProduct: null, newProductName, category: 'Meieri' }],
+        }),
+      ),
+    ]);
+    await matchLines({ db: opened.db, sqlite: opened.sqlite, llm, logger, receiptId });
+    const productId = getLine(lineId)!.productId!;
+    return {
+      receiptId,
+      product: opened.db.select().from(products).where(eq(products.id, productId)).get()!,
+    };
+  }
+
+  it('puts a new product in the group it clearly belongs to and logs ids only', async () => {
+    opened = createDb();
+    const parentId = insertYoghurtGroup();
+    const logger = stubLogger();
+
+    const { receiptId, product } = await matchNewName('KL YOGH PÆRE', 'Klemmeyoghurt pære', logger);
+
+    expect(product.parentId).toBe(parentId);
+    expect(logger.info).toHaveBeenCalledWith(
+      { receiptId, productId: product.id, parentId },
+      'New product grouped',
+    );
+  });
+
+  it('leaves a new product without a group when none is clearly right', async () => {
+    opened = createDb();
+    insertYoghurtGroup();
+
+    const { product } = await matchNewName('ROMME', 'Rømme');
+
+    expect(product.parentId).toBeNull();
+  });
+
+  it('still matches the receipt when the finder throws, and logs the error', async () => {
+    opened = createDb();
+    insertYoghurtGroup();
+    const error = new Error('broken finder');
+    vi.mocked(autoGroup.buildGroupFinder).mockImplementationOnce(() => () => {
+      throw error;
+    });
+    const logger = stubLogger();
+
+    const { receiptId, product } = await matchNewName('KL YOGH PÆRE', 'Klemmeyoghurt pære', logger);
+
+    expect(product.parentId).toBeNull();
+    expect(logger.error).toHaveBeenCalledWith(
+      { err: error, receiptId, stage: 'grouping' },
+      'Product grouping failed',
+    );
+  });
+
+  it('never moves a product that already exists', async () => {
+    opened = createDb();
+    insertYoghurtGroup();
+    const loose = insertProduct('Klemmeyoghurt pære', { nameNormalized: 'KLEMMEYOGHURT PÆRE' });
+
+    const { product } = await matchNewName('KL YOGH PÆRE', 'Klemmeyoghurt pære');
+
+    expect(product).toMatchObject({ id: loose, parentId: null });
+  });
+
+  it('keeps a product out of the group after a person removed it', async () => {
+    opened = createDb();
+    insertYoghurtGroup();
+    const first = await matchNewName('KL YOGH PÆRE', 'Klemmeyoghurt pære');
+    opened.db
+      .update(products)
+      .set({ parentId: null })
+      .where(eq(products.id, first.product.id))
+      .run();
+
+    const second = await matchNewName('KLEMMEYOGHURT PAERE 90G', 'Klemmeyoghurt pære');
+
+    expect(second.product).toMatchObject({ id: first.product.id, parentId: null });
   });
 });

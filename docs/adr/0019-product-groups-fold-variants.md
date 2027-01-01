@@ -1,6 +1,6 @@
 # ADR-0019: A parent product folds its variants
 
-- Status: Accepted
+- Status: Superseded in part by ADR-0025
 - Date: 2026-09-08
 
 ## Context
