@@ -55,6 +55,9 @@ function fakeFetch(url: string, init?: RequestInit): Promise<Response> {
       });
     });
   }
+  if (url === '/api/health') {
+    return Promise.resolve(json({ priceCheck: 'off' }));
+  }
   listRequests += 1;
   if (listFails) {
     return Promise.resolve(serverError());

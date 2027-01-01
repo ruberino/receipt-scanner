@@ -21,6 +21,7 @@ import {
   useSuggestions,
   useToggleShoppingListItem,
 } from '../api/queries.ts';
+import PriceCheck from '../components/PriceCheck.tsx';
 import ProposalPanel from '../components/ProposalPanel.tsx';
 import ShoppingListItemRow from '../components/ShoppingListItemRow.tsx';
 import SuggestionCard from '../components/SuggestionCard.tsx';
@@ -418,6 +419,7 @@ function OpenListView({ list }: { list: ShoppingList }) {
 
       <div className="stack">
         <ProposalPanel listId={list.id} />
+        <PriceCheck key={list.id} listId={list.id} items={list.items} />
         <button
           type="button"
           onClick={handleRefresh}

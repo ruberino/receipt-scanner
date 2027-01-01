@@ -27,7 +27,7 @@ The household shops about once a week, so all frequency logic is built around we
 
 ### Out of scope (MVP)
 
-- Price comparison, store price history, or recipe features (the `shopper` app does those).
+- Store price history or recipe features (the `shopper` app does those). Comparing what the open list costs per store is the optional price check (ADR-0022).
 - Offline scanning and background sync.
 - Multiple households or per-person data.
 - Spending statistics beyond a simple per-month total (planned phase 2, task T23).
@@ -105,7 +105,7 @@ Render web service (one Docker container)
    Litestream process -> S3 bucket
 ```
 
-The only external dependency at runtime is the Kimi API.
+The only required external dependency at runtime is the Kimi API; the price check (ADR-0022) uses an optional price service at `PRICE_API_URL`.
 Everything else is one container and one SQLite file.
 
 ## 5. Repository layout
@@ -123,6 +123,7 @@ receipt-scanner/
       money.ts               formatOre(ore) -> "43,80 kr", parseNok(string|number) -> ore
       categories.ts          PRODUCT_CATEGORIES constant, SHOPPING_CATEGORY_ORDER (store-walk order, T32)
       normalize.ts           normalizeText(), shared with the client for ProductPicker's exact-match check
+      priceCheck.ts          PRICE_STORES and the zod schema of the price check answer (T55)
       calendar.ts            calendarEvents(today, horizonDays): pure, no I/O; public holidays, Oslo school holidays, Halloween, advent, fellesferie (T37)
     server/
       index.ts
@@ -136,6 +137,7 @@ receipt-scanner/
         auth.ts
       lib/
         errors.ts
+        priceService.ts      createPriceService(): zod-validated, cached client for the price service (T55)
         images.ts            normaliseImage(buffer): validate, rotate, resize, encode JPEG, sha256; segmentImage(bytes): tile a tall image
       llm/
         LlmClient.ts         interface + request/result types
@@ -154,6 +156,7 @@ receipt-scanner/
         matching.ts          matchLines(): alias lookup, LLM matching, product and alias upserts
         suggestions.ts       computeSuggestions(histories, today): pure function
         merge.ts             mergeProducts()
+        priceCheck.ts        checkPrices(): matches unchecked list items to store products and sums per store (T55, ADR-0022)
         receiptWarnings.ts   computeLineSum(), hasUnmatchedItemLine(): shared by receipts.ts and receiptLines.ts
         proposalContext.ts   buildProposalContext(...): pure given its inputs; serialises history, calendar and list state for the propose call (T37)
         tripLink.ts          findTripList(purchaseDate, candidates): pure; the automatic receipt-to-list linking rule (T39, ADR-0018)
@@ -168,6 +171,7 @@ receipt-scanner/
         products.ts
         suggestions.ts
         shoppingLists.ts
+        priceCheck.ts
         stats.ts
     client/
       index.html
@@ -194,6 +198,7 @@ receipt-scanner/
         ReceiptLineRow.tsx
         ProductPicker.tsx
         SuggestionCard.tsx
+        PriceCheck.tsx       "Sjekk pris" and its result (T55)
         ShoppingListItemRow.tsx
         Toast.tsx
       styles.css
@@ -669,7 +674,7 @@ type ShoppingListProposal = {
 
 | Method and path | Body | Response | Notes |
 | --- | --- | --- | --- |
-| `GET /api/health` | — | `200 { status: 'ok', version, queueLength, replication: 'on' \| 'off', model, proposalModel }` | No auth. Never calls the LLM. `replication` reflects whether `LITESTREAM_BUCKET` is configured, not actual replication lag (ADR-0011). `model` is the extraction/matching provider's model name, `proposalModel` the proposal provider's (equal unless `LLM_PROVIDER_PROPOSE` is set), so an operator can see both without reading logs (ADR-0015, ADR-0017). |
+| `GET /api/health` | — | `200 { status: 'ok', version, queueLength, replication: 'on' \| 'off', priceCheck: 'on' \| 'off', model, proposalModel }` | No auth. Never calls the LLM. `replication` reflects whether `LITESTREAM_BUCKET` is configured, not actual replication lag (ADR-0011). `model` is the extraction/matching provider's model name, `proposalModel` the proposal provider's (equal unless `LLM_PROVIDER_PROPOSE` is set), so an operator can see both without reading logs (ADR-0015, ADR-0017). |
 | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | as in ADR-0009 | | Cookie `kvitteringer_auth`. |
 | `POST /api/receipts` | multipart `image` | `201 { id }` | `400` bad image, `413 PAYLOAD_TOO_LARGE`, `409` duplicate with `details.existingReceiptId`. |
 | `GET /api/receipts?limit=50&offset=0` | — | `200 ReceiptSummary[]` | Ordered by the receipt's own date, newest first: `purchased_at`, falling back to the upload date while the receipt has none, with `id` breaking ties. Offset pagination, because the id no longer says where the next page starts. |
@@ -705,6 +710,7 @@ type ShoppingListProposal = {
 | `GET /api/shopping-lists?limit=20` | — | `200 ShoppingListSummary[]` | History, `weekStart` descending, `id` descending tiebreak. `ShoppingListSummary` is `ShoppingList` without `items` or `receipts`, plus `itemCount` (the same relationship `ReceiptSummary` has to `ReceiptDetail`) and `tripCounts: { planned, bought, notBought, unplanned } \| null` (`null` on the same terms as `trip`). Phase 2 (T23); `tripCounts` T39. |
 | `POST /api/shopping-lists/:id/proposals` | — | `201 ShoppingListProposal` | Only when `open`, else `409 Listen er ikke åpen`; `404` when missing. Builds the context, calls the LLM, stores the row (filtered items, raw response, tokens, duration); logs one `info` line with usage. Synchronous, like `rematch`; may take 20–60 s. T37. |
 | `POST /api/shopping-lists/:id/proposals/:proposalId/accept` | `{ indexes: number[] }` | `200 ShoppingList` | Inserts the chosen items, `source = 'ai'`, `category` from the proposal item on every insert (a product's own still wins on read); records `accepted_json`, possibly empty. `409` when the proposal already has `accepted_json` or the list is not `open`; `404` when the proposal does not belong to the list; an index whose product is meanwhile on the list is skipped. T37. |
+| `GET /api/shopping-lists/:id/prices` | — | `200 PriceCheck` | What the unchecked items cost per store: `{ itemCount, comparableCount, incomplete, stores: { store, comparableOre, totalOre, itemCount }[], items: { itemId, name, quantity, match: { name, approximate, byWeight, prices: { Oda, Meny, Spar, Joker } } \| null }[] }`, amounts in øre, `stores` cheapest comparable sum first. May take up to 45 s. `404` when `PRICE_API_URL` is unset or the list is missing; `502` when the price service cannot be used. T55, ADR-0022. |
 | `GET /api/stats/summary?months=6` | — | `200 { months: { month, totalOre, receipts }[], topProducts: Product[], aiProposals: { proposals, proposedItems, acceptedItems, boughtItems }, trips: { completedLists, listsWithReceipt, plannedItems, boughtItems, unplannedItems } }` | `months` is the `months` most recent calendar months ending with today, oldest first, every month present even at zero; a `done` receipt with no `purchasedAt` is excluded from every month. `topProducts` is the all-time top 10 by `timesBought` (not scoped to `months`, same fields as `GET /api/products`), suppressed included. `aiProposals` is all-time counts over `shopping_list_proposals`, the acceptance-rate inputs (ADR-0016); `boughtItems` is the subset of accepted items whose list item is `bought` in its list's trip (T39). `trips` is over every `done` list, all-time: `listsWithReceipt` of `completedLists` has at least one linked receipt, `plannedItems`/`boughtItems`/`unplannedItems` sum each trip's counts (T39). Phase 2 (T23); `aiProposals` T37; `boughtItems`, `trips` T39. |
 
 ## 10. Frontend
@@ -721,6 +727,10 @@ type ShoppingListProposal = {
 | `/receipts/:id` | ReceiptPage | While `uploaded`: image thumbnail, "Skann" and "Slett kvittering". While `pending`/`processing`: image thumbnail and `I kø…`/`Leser kvittering…` with the seconds since `updatedAt` (not since the component mounted, T30), ticking, with polling. When `failed`: error, "Prøv igjen" (calls scan) and "Slett kvittering" (T30). When `done`: editable header (store, date, total), a `Handleliste` select under it (`Ingen` and the eight most recent `done` lists as `Uke 37, fullført 7. sep`, saved through `PATCH`, with a note `Knyttes automatisk når datoene stemmer`; when linked, a `Handleliste uke 37` link instead), warning chips (the `POSSIBLE_DUPLICATE` chip links to the other receipt), the receipt image in a sticky, scrollable panel: toggled with `Vis bilde` on a phone, always beside the lines on desktop, tap opens the full image (T35), lines with product picker per item line; each line's amount and kind can be corrected and a line deleted, warnings recompute; "Ferdig" that sets `reviewed`. `Slett kvittering` (`uploaded`/`failed`/`done`) is one shared component: `window.confirm`, toast "Kvitteringen er slettet", navigate to `/receipts`. T39: the select. |
 | `/products` | ProductsPage | Search field, list ordered by last bought (newest first, never-bought last, ties by name) with times bought, last bought, interval; toggle to show suppressed; a parent additionally shows `n varianter` under its name, and its times-bought line is the group's folded total (T40 review F2); a child renders indented under its parent when both are in the result, otherwise with a `variant av …` line under its name; a collapsed `Kan være samme vare (n)` block above the list when `GET /api/products/group-candidates` has candidates, each row naming its members and a suggested group name (editable) with `Grupper` to create the group and `Ikke nå` to hide it (remembered per candidate in `localStorage`, no server state). T40. |
 | `/products/:id` | ProductPage | Rename, category select, "Ikke foreslå" toggle, merge into another product (confirm text now also says `Er det varianter av samme vare, bruk Varegruppe i stedet.`), aliases with delete, purchase history. A `Varegruppe` section between "Ikke foreslå" and "Alias": ungrouped shows `Legg i gruppe…`, a page-local search-and-pick component (`GroupPicker`, styled like the existing `MergeSearch` on this page rather than reusing `ProductPicker`, which is tied to receipt-line matching) — choosing a parent attaches directly; choosing another ungrouped product opens a `Navn på varegruppen` dialog and calls `POST /api/product-groups`; typing a name with no match offers `Opprett «…»`, creating a new parent with this product as its only member. A variant shows `Variant av «<parent>»` as a link and `Fjern fra gruppen`; a parent shows `Varianter (n)` as links with each variant's own count and last-bought date, and the group's folded `groupStats` line, with no `Legg i gruppe`. T40. |
+
+With a price service configured (ADR-0022), an open list also has `Sjekk pris`.
+It reads `Henter priser … (x s)` while pending, then lists the stores cheapest first with the comparable sum, `Billigst` in text and `Gjelder n av m varer`; a store with too few of the items is listed last without that sum.
+Goods sold by weight and unmatched items are listed apart, and a collapsed `Vare for vare` has the matched name, `omtrent` when approximate, and each price.
 
 Bottom navigation: Handleliste (`/`), Skann (`/scan`), Kvitteringer (`/receipts`), Varer (`/products`).
 
@@ -769,6 +779,7 @@ Bottom navigation: Handleliste (`/`), Skann (`/scan`), Kvitteringer (`/receipts`
 | `XAI_MODEL` | no | `grok-4.6` | Must support image input and `response_format: json_object` (ADR-0015). |
 | `XAI_BASE_URL` | no | `https://api.x.ai/v1` | |
 | `MAX_UPLOAD_BYTES` | no | `10485760` | 10 MB. |
+| `PRICE_API_URL` | no | — | Base URL of the price service; unset turns the price check off (ADR-0022). |
 | `LOG_LEVEL` | no | `info` | |
 | `TZ` | no | `Europe/Oslo` | The server computes `today` with this zone. |
 | `LITESTREAM_*` | no | — | Used by `start.sh` and `litestream.yml`. |
@@ -802,6 +813,7 @@ The guard runs before routing, so an unauthenticated request to an unknown `/api
 Receipt images and extracted text are sent to the extraction provider for processing (ADR-0003, ADR-0015).
 `Foreslå med AI` sends the household's purchase history as text to the proposal provider for one call per tap (ADR-0016); no images.
 The two calls can go to different providers (ADR-0017): both are still bound by the same acceptance here, no external service beyond whichever provider each purpose is configured to use.
+The price check (ADR-0022) sends the names and receipt texts of unchecked list items to the price service, which searches the chains' public APIs with them.
 Receipts can contain store location, loyalty card ids and the last digits of a payment card.
 This is accepted for a personal household tool; do not scan documents with full card numbers or national ids.
 The database, including images, is replicated to the household S3 bucket only.

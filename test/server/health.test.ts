@@ -13,6 +13,7 @@ describe('GET /api/health', () => {
       version: expect.any(String),
       queueLength: 0,
       replication: 'off',
+      priceCheck: 'off',
       model: 'kimi-k3.1-pro',
       proposalModel: 'kimi-k3.1-pro',
     });

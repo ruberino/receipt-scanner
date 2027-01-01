@@ -34,6 +34,8 @@ const envSchema = z
     XAI_API_KEY: z.string().optional(),
     XAI_MODEL: z.string().min(1).default('grok-4.6'),
     XAI_BASE_URL: z.url().default('https://api.x.ai/v1'),
+    // Unset (or "", see LITESTREAM_BUCKET) turns the price check off (ADR-0022).
+    PRICE_API_URL: z.preprocess((value) => (value === '' ? undefined : value), z.url().optional()),
     MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(10_485_760),
     LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
     TZ: z.string().min(1).default('Europe/Oslo'),
@@ -103,6 +105,7 @@ export type Config = {
   xaiApiKey: string | undefined;
   xaiModel: string;
   xaiBaseUrl: string;
+  priceApiUrl: string | undefined;
   maxUploadBytes: number;
   logLevel: LogLevel;
   tz: string;
@@ -137,6 +140,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     xaiApiKey: parsed.XAI_API_KEY,
     xaiModel: parsed.XAI_MODEL,
     xaiBaseUrl: parsed.XAI_BASE_URL,
+    priceApiUrl: parsed.PRICE_API_URL,
     maxUploadBytes: parsed.MAX_UPLOAD_BYTES,
     logLevel: parsed.LOG_LEVEL,
     tz: parsed.TZ,
