@@ -1,0 +1,50 @@
+import { Link } from 'react-router';
+import { formatOre } from '../../shared/money.ts';
+import type { PriceChange } from '../../shared/schemas.ts';
+import { formatWholeKroner } from '../lib/format.ts';
+
+/** `10,00 → 16,90 kr (+69 %)`, with `/kg` or `/l` when the price is not per item. */
+function riseLabel({ beforeOre, nowOre, percent, unit }: PriceChange): string {
+  const before = formatOre(beforeOre).replace(/\s?kr$/, '');
+  const per = unit === 'stk' ? '' : `/${unit}`;
+  return `${before} → ${formatOre(nowOre)}${per} (+${percent}\u00A0%)`;
+}
+
+export default function DearerSection({
+  changes,
+  isPending,
+  isError,
+}: {
+  changes: PriceChange[] | undefined;
+  isPending: boolean;
+  isError: boolean;
+}) {
+  return (
+    <section className="stack">
+      <h3 className="eyebrow">Dette har blitt dyrere</h3>
+      {isPending && <p className="text-ink-muted">Laster …</p>}
+      {isError && <p>Noe gikk galt</p>}
+      {changes?.length === 0 && (
+        <p className="text-ink-muted">Ingen faste varer har blitt tydelig dyrere.</p>
+      )}
+      {changes !== undefined && changes.length > 0 && (
+        <ul className="flex flex-col gap-3">
+          {changes.map((change) => (
+            <li key={`${change.productId}-${change.unit}`} className="flex flex-col">
+              <Link to={`/products/${change.productId}`} className="link break-words">
+                {change.name}
+              </Link>
+              <span>
+                <span className="whitespace-nowrap">{riseLabel(change)}</span>
+                <span className="sep text-ink-muted">{change.chain}</span>
+              </span>
+              <span className="meta">
+                ca. {formatWholeKroner(change.extraPerYearOre)} mer i året
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

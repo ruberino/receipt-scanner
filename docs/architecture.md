@@ -642,6 +642,23 @@ This engine fills every new list and stays the deterministic baseline; it cannot
 
 The routes pass the histories through `dropFuturePurchases` first: a purchase dated after `today` is a misread receipt and does not count as the last time something was bought.
 
+### Price changes (`domain/priceChanges.ts`, T61)
+
+`GET /api/stats/price-changes` returns `200 { productId, name, unit, chain, beforeOre, nowOre, percent, extraPerYearOre }[]`, at most 10, sorted by `extraPerYearOre` and then name.
+It reads `item` lines with a positive `unit_price_ore` on `done` receipts, not future-dated, per product (the variant, never the group) and unit, a missing unit counting as `stk`.
+
+1. Only lines with the same package size as the latest one are kept, as stated in the receipt text (`400g`, `250GR`, `1,5 ltr`, `4x125 g`, `125GX4`, `12pk`), a pack count belonging to the size; lines by `kg` or `l` have none.
+2. At least 6 purchase dates, the last within 90 days.
+3. Both prices come from one chain, the first word of the normalised store name, or for Coop the banner too (`Coop Extra`, `Mega`, `Obs`, `Prix`, `Marked`): of the chains whose last 3 dates within 365 days all come after their first 3, the one with the most dates.
+4. `beforeOre` is the median of the first 3 dates and `nowOre` of the last 3; a date with several lines counts as their median.
+5. No rise is reported when one of the first 3 dates already had `nowOre`, which is a price moving back and forth.
+6. Shown when `nowOre`, and also the price on the latest date, is at least 10 % and at least 200 øre above `beforeOre`.
+
+`extraPerYearOre` is the rise times the units bought, in any store, in the last 365 days.
+The prices are shelf prices: a `discount` line is not linked to the item it lowers.
+
+On `/receipts` the rows are the section `Dette har blitt dyrere`, first in `Statistikk og historikk`, fetched only when that is opened.
+
 ## 9. API contract
 
 All endpoints under `/api`, JSON, camelCase.

@@ -1165,6 +1165,23 @@ Tests: one image pasted; the empty-name fallback; text only; a mixed paste; the 
 
 ---
 
+## T61 — Dette har blitt dyrere
+
+Goal: the household sees which of its regular products cost more than they used to, from its own receipts.
+
+Files: `src/server/domain/priceChanges.ts`, the stats route, `src/shared/schemas.ts`, `src/client/components/DearerSection.tsx`, `ReceiptsPage`, `queries.ts`, `docs/architecture.md`, `docs/tasks.md`, their tests.
+
+Acceptance criteria:
+
+- `GET /api/stats/price-changes` follows the rules in `docs/architecture.md`, "Price changes".
+- A change of chain, a change of package size, a single campaign price, a price that has come back down and a price that moves back and forth are not reported as rises.
+- `Statistikk og historikk` on `/receipts` lists the rises with a link to the product, both prices, the chain and the extra cost per year, or says that there are none; nothing is fetched while it is closed.
+- The five checks pass in the container; no extraction eval (no prompt, model or LLM schema change).
+
+Tests: red first for each rule.
+
+---
+
 ## T51 — Data holder seg konsistente
 
 Goal: corrections, merges, suppressed products and misread dates no longer fail a scan or silently lose what the household decided.

@@ -441,6 +441,19 @@ export const tripsStatsSchema = z.object({
 
 export type TripsStats = z.infer<typeof tripsStatsSchema>;
 
+export const priceChangeSchema = z.object({
+  productId: z.number().int(),
+  name: z.string(),
+  unit: z.enum(['stk', 'kg', 'l']),
+  /** The chain both prices are from. */
+  chain: z.string(),
+  beforeOre: z.number().int(),
+  nowOre: z.number().int(),
+  percent: z.number().int(),
+  extraPerYearOre: z.number().int(),
+});
+export type PriceChange = z.infer<typeof priceChangeSchema>;
+
 export const statsSummarySchema = z.object({
   months: z.array(monthlyStatsSchema),
   topProducts: z.array(productSchema),

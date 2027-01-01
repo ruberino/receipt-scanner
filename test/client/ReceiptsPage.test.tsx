@@ -2,9 +2,10 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   MonthlyStats,
+  PriceChange,
   Product,
   ReceiptSummary,
   ShoppingListSummary,
@@ -19,6 +20,7 @@ vi.mock('../../src/client/api/queries.ts', async (importOriginal) => {
     useReceiptsList: vi.fn(),
     useScanReceipt: vi.fn(),
     useStatsSummary: vi.fn(),
+    usePriceChanges: vi.fn(),
     useShoppingListHistory: vi.fn(),
   };
 });
@@ -27,6 +29,7 @@ const {
   useReceiptsList,
   useScanReceipt,
   useStatsSummary,
+  usePriceChanges,
   useShoppingListHistory,
   receiptsListRefetchInterval,
 } = await import('../../src/client/api/queries.ts');
@@ -128,6 +131,29 @@ function mockStats(extra: Partial<ReturnType<typeof useStatsSummary>> = {}) {
   } as unknown as ReturnType<typeof useStatsSummary>);
 }
 
+function mockPriceChanges(data: PriceChange[] = []) {
+  vi.mocked(usePriceChanges).mockReturnValue({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    data,
+  } as unknown as ReturnType<typeof usePriceChanges>);
+}
+
+function priceChange(overrides: Partial<PriceChange> = {}): PriceChange {
+  return {
+    productId: 7,
+    name: 'Testkaffe',
+    unit: 'stk',
+    chain: 'Kiwi',
+    beforeOre: 1000,
+    nowOre: 1690,
+    percent: 69,
+    extraPerYearOre: 12040,
+    ...overrides,
+  };
+}
+
 function mockHistory(extra: Partial<ReturnType<typeof useShoppingListHistory>> = {}) {
   vi.mocked(useShoppingListHistory).mockReturnValue({
     isPending: false,
@@ -155,6 +181,10 @@ function mockScan(
 }
 
 describe('ReceiptsPage', () => {
+  beforeEach(() => {
+    mockPriceChanges();
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -543,6 +573,63 @@ describe('ReceiptsPage — Statistikk og historikk', () => {
 
     expect(screen.getByText('Laster …')).toBeInTheDocument();
     expect(screen.getByText('Noe gikk galt')).toBeInTheDocument();
+  });
+});
+
+describe('Dette har blitt dyrere', () => {
+  async function openStats() {
+    mockList([[receipt({ id: 1 })]]);
+    mockScan();
+    mockStats();
+    mockHistory();
+    renderReceiptsPage();
+    await userEvent.setup().click(screen.getByText('Statistikk og historikk'));
+    return screen.getByRole('heading', { name: 'Dette har blitt dyrere' }).closest('section')!;
+  }
+
+  it('is fetched only when the statistics are opened', async () => {
+    vi.mocked(usePriceChanges).mockClear();
+    mockPriceChanges();
+    mockList([[receipt({ id: 1 })]]);
+    mockScan();
+    mockStats();
+    mockHistory();
+
+    renderReceiptsPage();
+    expect(usePriceChanges).toHaveBeenLastCalledWith(false);
+
+    await userEvent.setup().click(screen.getByText('Statistikk og historikk'));
+    expect(usePriceChanges).toHaveBeenLastCalledWith(true);
+  });
+
+  it('shows the product, both prices, the chain and the extra cost per year', async () => {
+    mockPriceChanges([priceChange()]);
+
+    const section = await openStats();
+
+    expect(within(section).getByRole('link', { name: 'Testkaffe' })).toHaveAttribute(
+      'href',
+      '/products/7',
+    );
+    expect(section).toHaveTextContent(/10,00 → 16,90\skr \(\+69\s%\)/);
+    expect(section).toHaveTextContent('Kiwi');
+    expect(section).toHaveTextContent(/ca\. 120\skr mer i året/);
+  });
+
+  it('says what a price by weight is per', async () => {
+    mockPriceChanges([priceChange({ unit: 'kg' })]);
+
+    const section = await openStats();
+
+    expect(section).toHaveTextContent(/16,90\skr\/kg/);
+  });
+
+  it('says so when nothing has become dearer', async () => {
+    mockPriceChanges([]);
+
+    const section = await openStats();
+
+    expect(section).toHaveTextContent('Ingen faste varer har blitt tydelig dyrere.');
   });
 });
 
